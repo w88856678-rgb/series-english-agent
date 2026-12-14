@@ -112,4 +112,33 @@ class CourseTests(unittest.TestCase):
         self.assertIn('已核验',json.loads(result.stdout.decode('utf-8'))['note'])
 
 
+class SubtitleBoundaryTests(unittest.TestCase):
+    def test_missing_separator_and_mixed_timestamps(self):
+        raw = ("\ufeff1\r\n00:00:01,000 --> 00:00:02,040\r\nFirst turn.\r\n"
+               "2\r\n00:02.100 --> 00:04.000 align:start\r\nSecond turn.\r\n")
+        rows = m.parse_subtitles(raw)
+        self.assertEqual([r['text'] for r in rows], ['First turn.', 'Second turn.'])
+        self.assertEqual(rows[1]['timestamp'], '00:02.100 --> 00:04.000 align:start')
+
+    def test_preserve_spoken_numbers_and_plain_text(self):
+        self.assertEqual(m.parse_subtitles('00:00.000 --> 00:01.200\n42')[0]['text'], '42')
+        self.assertEqual(m.parse_subtitles('NOTE this --> that')[0]['timestamp'], None)
+
+    def test_empty_cue_and_invalid_time_report_source_line(self):
+        for cue in ['00:04.000 --> 00:04.000\nEnd', '00:00:65,000 --> 00:02.200\nOops',
+                    '00:00.200 --> 00:02.000\nEarlier', '00:09.000 --> 00:10.000\n<i></i>']:
+            with self.subTest(cue=cue), self.assertRaisesRegex(ValueError, '第 6 行'):
+                m.parse_subtitles('1\n00:01.000 --> 00:02.000\nStart\n\n2\n'+cue)
+
+    def test_invalid_cue_does_not_replace_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, dest = Path(tmp)/'sample.srt', Path(tmp)/'evidence.json'
+            source.write_text('1\n00:00.100 --> 00:00.000\nPrivate text', encoding='utf8')
+            dest.write_text('original', encoding='utf8')
+            with self.assertRaises(ValueError) as error:
+                m.prepare(source, dest, 'sample')
+            self.assertNotIn('Private text', str(error.exception))
+            self.assertEqual(dest.read_text(encoding='utf8'), 'original')
+
+
 if __name__=='__main__': unittest.main()

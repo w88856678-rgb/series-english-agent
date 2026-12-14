@@ -46,24 +46,69 @@ def term_key(term):
     return normalize(term).strip(" .!?;:")
 
 
+_TIMESTAMP = r"(?:(?:[0-9]{1,6}):)?[0-5][0-9]:[0-5][0-9](?:[.,][0-9]{1,3})?"
+_CUE = re.compile(rf"^({_TIMESTAMP})\s*-->\s*({_TIMESTAMP})(?:\s+.*)?$")
+
+
+def _milliseconds(value):
+    clock, _, fraction = value.replace(",", ".").partition(".")
+    parts = [int(n) for n in clock.split(":")]
+    hours, minutes, seconds = ([0] + parts)[-3:]
+    return ((hours * 60 + minutes) * 60 + seconds) * 1000 + int(fraction.ljust(3, "0"))
+
+
 def parse_subtitles(text):
-    """Parse SRT, VTT or one-dialogue-per-line TXT; retain cue timing."""
-    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    """Preserve physical line numbers when diagnosing SRT and WebVTT input."""
+    lines = text.lstrip("\ufeff").splitlines()
     rows = []
-    timed = "-->" in text
-    for block in re.split(r"\n\s*\n", text.strip()):
-        lines = block.splitlines()
-        if lines and re.match(r"^(WEBVTT|NOTE|STYLE|REGION)(\s|$)", lines[0]):
-            continue
-        timing = next((i for i, line in enumerate(lines) if "-->" in line), None)
-        if timed and timing is None:
-            continue
-        body = lines[timing + 1:] if timing is not None else lines
+    timed = any("-->" in s and re.match(r"^\s*\d+:", s) for s in lines)
+    timed = timed or bool(lines and lines[0].strip().startswith("WEBVTT"))
+    last_start = -1
+    pos = 0
+
+    def append(body, timestamp):
         for line in body:
             clean = html.unescape(re.sub(r"<[^>]*>", "", line)).strip()
-            if clean and not clean.isdigit():
-                rows.append({"id": len(rows) + 1, "text": clean,
-                             "timestamp": lines[timing].strip() if timing is not None else None})
+            if clean:
+                rows.append({"id": len(rows) + 1, "text": clean, "timestamp": timestamp})
+
+    if not timed:
+        append(lines, None)
+    while timed and pos < len(lines):
+        if not lines[pos].strip():
+            pos += 1
+            continue
+        start = pos
+        while pos < len(lines) and lines[pos].strip():
+            pos += 1
+        if re.match(r"^(?:NOTE|STYLE|REGION)(?:\s|$)", lines[start]):
+            continue
+        cues = [i for i in range(start, pos) if "-->" in lines[i]]
+        if not cues:
+            if lines[start].strip().startswith("WEBVTT"):
+                continue
+            raise ValueError(f"第 {start+1} 行的字幕缺少时间码，请检查分段。")
+        if cues[0] > start + 1 and not lines[start].startswith("WEBVTT"):
+            raise ValueError(f"第 {start+1} 行有无法匹配时间码的字幕。")
+        for index, line_no in enumerate(cues):
+            raw = lines[line_no].strip()
+            match = _CUE.fullmatch(raw)
+            if not match:
+                raise ValueError(f"第 {line_no+1} 行时间码格式错误。")
+            begin, end = map(_milliseconds, match.groups())
+            if end <= begin:
+                raise ValueError(f"第 {line_no+1} 行的结束时间必须晚于开始时间。")
+            if begin < last_start:
+                raise ValueError(f"第 {line_no+1} 行的开始时间早于上一段。")
+            last_start = begin
+            limit = cues[index + 1] if index + 1 < len(cues) else pos
+            # A missing separator may put the next SRT index inside this block.
+            if limit < pos and limit > line_no + 2 and lines[limit-1].strip().isdigit():
+                limit -= 1
+            old_count = len(rows)
+            append(lines[line_no+1:limit], raw)
+            if len(rows) == old_count:
+                raise ValueError(f"第 {line_no+1} 行时间码后缺少字幕正文。")
     if not rows:
         raise ValueError("没有找到字幕对话。请提供 UTF-8 SRT、VTT 或逐行 TXT。")
     return rows
