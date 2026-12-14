@@ -9,7 +9,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ['3.11']
         include:
-          - os: ubuntu-latest
+          # Python 3.9 is available on Ubuntu 24.04 but not 26.04.
+          - os: ubuntu-24.04
             python: '3.9'
     runs-on: ${{ matrix.os }}
     steps:
