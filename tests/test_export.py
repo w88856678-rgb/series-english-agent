@@ -59,6 +59,25 @@ class ExportTests(unittest.TestCase):
             m.export_course(self.library, course['id'], self.out)
         self.assertEqual(before, {p.name: p.read_bytes() for p in self.out.iterdir()})
 
+    def test_episode_mode_preserves_repeat_cards_without_changing_notes(self):
+        fronts = set()
+        for course in self.catalog['courses']:
+            cid = course['id']
+            m.export_course(self.library, cid, self.out)
+            notes = (self.out / (cid + '.md')).read_bytes()
+            m.export_course(self.library, cid, self.out, anki_by_episode=True)
+            self.assertEqual(notes, (self.out / (cid + '.md')).read_bytes())
+            with (self.out / (cid + '.csv')).open(encoding='utf8', newline='') as f:
+                for _ in range(4):
+                    next(f)
+                rows = list(csv.reader(f))
+            self.assertEqual(len(rows), len(course['words']))
+            for (front, _), word in zip(rows, course['words']):
+                self.assertEqual(front, f'{word["sentence"]}\n[{cid} / {word["key"]}]')
+                self.assertNotIn(front, fronts)
+                fronts.add(front)
+        self.assertEqual(len(fronts), 15)
+
     def test_failure_during_first_replacement_leaves_no_partial_files(self):
         cid = self.catalog['courses'][0]['id']
         m.export_course(self.library, cid, self.out)

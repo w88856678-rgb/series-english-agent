@@ -50,6 +50,17 @@ python3 skills/series-english/scripts/course.py export my-series-s01e01 --librar
 
 Anki：导入生成的 CSV，指令头已设置 Basic 卡片与字段。正面是原创英文例句，背面是译文、表达释义与音标。导入时保留文件顶部的四行指令，检查预览中是否只有两列。英文逗号、制表符、引号、换行和句首的井号会作为字段内容保留。导出前会先核对所有词条，缺少字段时提示词条序号。
 
+### 同一句话在两集出现时
+
+[Anki 默认用首字段判断重复](https://docs.ankiweb.net/manual/importing/text-files#duplicates-and-updating)。默认导出保留原来的例句正面，适合将相同例句合在一起复习。需要按集单独记忆时，两集都用以下方式导出。
+
+```sh
+python3 skills/series-english/scripts/course.py export coffee-and-plans-s01e01 --anki-by-episode --library library --output exports-by-episode
+python3 skills/series-english/scripts/course.py export coffee-and-plans-s01e02 --anki-by-episode --library library --output exports-by-episode
+```
+
+此选项在例句下一行加上课程编号与词条，Markdown 笔记不变。示例两集共 15 条记录，默认模式有 12 个不同正面，按集模式有 15 个。两种模式的正面不同，切换时请先做备份，避免在同一个集合重复导入两种版本。
+
 ## 发音、进度与边界
 
 - 发音由浏览器和操作系统的英语语音提供，优先选择美式声音；可选声音与品质因设备而异。有些声音可能需要网络，取决于设备提供商。缺少声音时页面给出提示，不声称已播放。

@@ -232,7 +232,7 @@ def init_library(library, demo=False):
     return {"library": str(root.resolve()), "demo": demo}
 
 
-def export_course(library, course_id, output):
+def export_course(library, course_id, output, *, anki_by_episode=False):
     courses = read_json(Path(library) / "catalog.json")["courses"]
     course = next((c for c in courses if c["id"] == course_id), None)
     if course is None:
@@ -255,7 +255,11 @@ def export_course(library, course_id, output):
                 string(w, field)
             except ValueError as exc:
                 raise ValueError(f"第 {index} 个词条的 {field} 字段无效。") from exc
-        writer.writerow([w["sentence"], f'{w["translation"]}（{w["term"]}：{w["meaning"]} /{w["ipa"]}/）'])
+        front = w["sentence"]
+        if anki_by_episode:
+            # Keep Anki's own GUIDs intact. Its normal duplicate check uses the first field.
+            front += f'\n[{course_id} / {term_key(w["term"])}]'
+        writer.writerow([front, f'{w["translation"]}（{w["term"]}：{w["meaning"]} /{w["ipa"]}/）'])
         notes.extend(["## " + w["term"], f'/{w["ipa"]}/ · {w["meaning"]}', "", w["sentence"], w["translation"], "", w["tip"], ""])
     dest = Path(output)
     dest.mkdir(parents=True, exist_ok=True)
@@ -303,6 +307,8 @@ def main():
             p.add_argument("--library", required=True); p.add_argument("--replace", action="store_true")
     p = sub.add_parser("serve"); p.add_argument("--library", required=True); p.add_argument("--port", type=int, default=8765)
     p = sub.add_parser("export"); p.add_argument("course_id"); p.add_argument("--library", required=True); p.add_argument("--output", required=True)
+    p.add_argument("--anki-by-episode", action="store_true",
+                   help="在卡片正面附上课程编号和词条，避免跨集相同例句合并")
     p = sub.add_parser("review"); p.add_argument("progress"); p.add_argument("--library", required=True)
     args = parser.parse_args()
     try:
@@ -310,7 +316,8 @@ def main():
         elif args.command == "prepare": result = prepare(args.input, args.output, args.source)
         elif args.command == "validate": result = validate(read_json(args.course), read_json(args.evidence))
         elif args.command == "add": result = add_course(read_json(args.course), read_json(args.evidence), args.library, args.replace)
-        elif args.command == "export": result = export_course(args.library, args.course_id, args.output)
+        elif args.command == "export": result = export_course(
+            args.library, args.course_id, args.output, anki_by_episode=args.anki_by_episode)
         elif args.command == "review": result = review(args.library, args.progress)
         else:
             root = Path(args.library).resolve()
