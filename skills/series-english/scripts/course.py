@@ -5,6 +5,7 @@ import csv
 import functools
 import hashlib
 import html
+import io
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -24,14 +25,17 @@ def read_json(path):
 
 
 def write_json(path, data):
-    """Replace a complete document atomically, never leave a partial catalog."""
+    write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def write_text(path, content):
+    """Atomically replace a complete UTF-8 document without translating line endings."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-            f.write("\n")
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(content)
         os.replace(name, path)
     finally:
         if os.path.exists(name):
@@ -233,17 +237,30 @@ def export_course(library, course_id, output):
     course = next((c for c in courses if c["id"] == course_id), None)
     if course is None:
         raise ValueError("课程不存在。")
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", course_id):
+        raise ValueError("课程编号格式无效。")
+    if not isinstance(course.get("words"), list) or not course["words"]:
+        raise ValueError("课程中没有可导出的词条。")
+    # Render both documents before touching an earlier export. In particular,
+    # quote a leading hash so a card cannot be interpreted as an Anki comment.
+    cards = io.StringIO(newline="")
+    cards.write("#separator:Comma\n#html:false\n#notetype:Basic\n#columns:Front,Back\n")
+    writer = csv.writer(cards, quoting=csv.QUOTE_ALL)
+    notes = ["# " + course["series"] + " · " + course["title"], "", "来源标识：" + course["source"], "", "例句均为原创练习句。", ""]
+    for index, w in enumerate(course["words"], 1):
+        if not isinstance(w, dict):
+            raise ValueError(f"第 {index} 个词条格式无效。")
+        for field in ("sentence", "translation", "term", "meaning", "ipa", "tip"):
+            try:
+                string(w, field)
+            except ValueError as exc:
+                raise ValueError(f"第 {index} 个词条的 {field} 字段无效。") from exc
+        writer.writerow([w["sentence"], f'{w["translation"]}（{w["term"]}：{w["meaning"]} /{w["ipa"]}/）'])
+        notes.extend(["## " + w["term"], f'/{w["ipa"]}/ · {w["meaning"]}', "", w["sentence"], w["translation"], "", w["tip"], ""])
     dest = Path(output)
     dest.mkdir(parents=True, exist_ok=True)
-    with (dest / (course_id + ".csv")).open("w", encoding="utf-8", newline="") as f:
-        f.write("#separator:Comma\n#html:false\n#notetype:Basic\n#columns:Front,Back\n")
-        writer = csv.writer(f)
-        for w in course["words"]:
-            writer.writerow([w["sentence"], f'{w["translation"]}（{w["term"]}：{w["meaning"]} /{w["ipa"]}/）'])
-    notes = ["# " + course["series"] + " · " + course["title"], "", "来源标识：" + course["source"], "", "例句均为原创练习句。", ""]
-    for w in course["words"]:
-        notes.extend(["## " + w["term"], f'/{w["ipa"]}/ · {w["meaning"]}', "", w["sentence"], w["translation"], "", w["tip"], ""])
-    (dest / (course_id + ".md")).write_text("\n".join(notes), encoding="utf-8")
+    write_text(dest / (course_id + ".csv"), cards.getvalue())
+    write_text(dest / (course_id + ".md"), "\n".join(notes))
     return {"output": str(dest)}
 
 

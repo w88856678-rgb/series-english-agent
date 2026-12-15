@@ -48,7 +48,7 @@ python3 skills/series-english/scripts/course.py export my-series-s01e01 --librar
 
 `add` 默认拒绝覆盖同集，明确更新时加 `--replace`。证据文件放在 `private/`，不放网站目录。`sourceLine` 和 `sourceForm` 会从网页数据中移除。跨集复习按同剧季、集排序重算，与导入顺序无关。
 
-Anki：导入生成的 CSV，指令头已设置 Basic 卡片与字段。正面是原创英文例句，背面是译文、表达释义与音标。
+Anki：导入生成的 CSV，指令头已设置 Basic 卡片与字段。正面是原创英文例句，背面是译文、表达释义与音标。导入时保留文件顶部的四行指令，检查预览中是否只有两列。英文逗号、制表符、引号、换行和句首的井号会作为字段内容保留。导出前会先核对所有词条，缺少字段时提示词条序号。
 
 ## 发音、进度与边界
 
