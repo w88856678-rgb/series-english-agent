@@ -104,3 +104,9 @@ Python 工具测试覆盖字幕解析、无依据表达拒绝、重复与路径�
 ### 只复习一集或少量表达
 
 `review` 可加 `--course coffee-and-plans-s01e02` 只查看指定课程，或加 `--limit 5` 先练五项。指定数量时先选手动标记的待复习词，再按到期时间从早到晚排列。同一表达在不同集里的状态分别计算。
+
+将复习包交给本地口语练习页时，建议直接用命令写出 UTF-8 文件，避免终端重定向改变编码。输出位置必须在网站目录外，已有文件不会被覆盖。请勿提交复习包。
+
+```sh
+python3 skills/series-english/scripts/course.py review private/progress.json --library library --limit 5 --output private/review.json
+```

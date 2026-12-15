@@ -317,6 +317,22 @@ def review(library, progress_path, *, course_id=None, limit=None):
     return {"dueCount": len(result), "words": result}
 
 
+def export_review(result, target, library):
+    """Write the handoff outside the served library, without replacing another file."""
+    path = Path(target)
+    if path.suffix.lower() != ".json" or Path(library).resolve() in path.resolve().parents:
+        raise ValueError("请在课程库外选择新的 .json 文件。")
+    path.parent.mkdir(parents=True,exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd,"w",encoding="utf8") as out:
+            json.dump(result,out,ensure_ascii=False,indent=2)
+        os.link(temporary,path)
+    finally:
+        os.unlink(temporary)
+    return {"dueCount":result["dueCount"], "saved":True}
+
+
 class LocalHandler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
@@ -344,6 +360,7 @@ def main():
     p.add_argument("--anki-by-episode", action="store_true",
                    help="在卡片正面附上课程编号和词条，避免跨集相同例句合并")
     p = sub.add_parser("review"); p.add_argument("progress"); p.add_argument("--library", required=True)
+    p.add_argument("--output", help="将复习包写到课程库外的新文件")
     p.add_argument("--course", help="只复习指定课程编号")
     p.add_argument("--limit", type=int, help="限制练习数量，优先手动标记的待复习词")
     args = parser.parse_args()
@@ -354,7 +371,10 @@ def main():
         elif args.command == "add": result = add_course(read_json(args.course), read_json(args.evidence), args.library, args.replace)
         elif args.command == "export": result = export_course(
             args.library, args.course_id, args.output, anki_by_episode=args.anki_by_episode)
-        elif args.command == "review": result = review(args.library, args.progress, course_id=args.course, limit=args.limit)
+        elif args.command == "review":
+            result = review(args.library, args.progress, course_id=args.course, limit=args.limit)
+            if args.output:
+                result = export_review(result, args.output, args.library)
         else:
             root = Path(args.library).resolve()
             if not (root / "catalog.json").exists(): raise ValueError("课程库不存在，请先 init。")

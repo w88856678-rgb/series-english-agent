@@ -46,3 +46,16 @@ class TestReview(unittest.TestCase):
         for options in [{'course_id':'absent'},{'limit':0},{'limit':-1}]:
             with self.assertRaises(ValueError):
                 m.review(self.library,self.file,**options)
+
+    def test_review_handoff_never_overwrites_or_writes_inside_library(self):
+        self.save()
+        result=m.review(self.library,self.file)
+        target=self.root/'private'/'queue.json'
+        self.assertEqual(m.export_review(result,target,self.library),{'saved':True,'dueCount':2})
+        self.assertEqual(m.read_json(target),result)
+        with self.assertRaises(FileExistsError):
+            m.export_review(result,self.file,self.library)
+        with self.assertRaises(ValueError):
+            m.export_review(result,self.library/'public.json',self.library)
+        self.assertEqual(m.read_json(self.file)['records'],self.rows)
+        self.assertEqual(list(self.root.glob('**/*.tmp')),[])
