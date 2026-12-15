@@ -74,6 +74,8 @@ function render() {
   $('words').replaceChildren();
   c.words.forEach((x,i)=> { const b=document.createElement('button'); b.className=i===wi?'active':''; b.textContent=`${String(i+1).padStart(2,'0')}  ${x.term}`; if(x.review){const s=document.createElement('small');s.textContent='复习';b.append(s);}b.onclick=()=>choose(ci,i);$('words').append(b); });
   const due=dueWords(); $('due').textContent=`当前有 ${due.length} 个待复习或已到复习时间的表达。`; $('due-next').disabled=!due.length;
+  $('due-next').textContent = due.some(item=>item.ci===ci&&item.wi===wi) && due.length>1 ?
+    '下一条复习 →' : '开始复习 →';
 }
 // File contents are parsed locally and live only for the lifetime of the preview.
 function bindRestore() {
@@ -221,7 +223,7 @@ async function boot() {
     $('speak-term').onclick=()=>play('term'); $('speak-sentence').onclick=()=>play('sentence');
     $('auto').onclick=()=>{if(loop){stop();return;}stop();loop=true;$('auto').textContent='Ⅱ 停止跟读';play('term',true);};
     $('voice').onchange=stop; $('rate').onchange=stop;
-    $('due-next').onclick=()=>{const due=dueWords();const p=due.find(x=>x.ci!==ci||x.wi!==wi)||due[0];if(p)choose(p.ci,p.wi);};
+    $('due-next').onclick=()=>{const due=dueWords();const p=SeriesProgress.nextDue(due,ci,wi);if(p)choose(p.ci,p.wi);};
     $('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:1,records:progress.records},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='series-english-progress.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
     bindRestore();
     voices(); synth?.addEventListener('voiceschanged',voices); window.addEventListener('pagehide',stop); render();

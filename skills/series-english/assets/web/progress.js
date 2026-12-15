@@ -106,6 +106,13 @@ const SeriesProgress = (() => {
       },
     };
   }
-  return {openStore, parseProgress, mergePlan};
+  function nextDue(due, courseIndex, wordIndex) {
+    if (!due.length) return null;
+    // due is in the same course and word order as the two selectors.
+    return due.find(item => item.ci > courseIndex ||
+      (item.ci === courseIndex && item.wi > wordIndex)) || due[0];
+  }
+
+  return {openStore, parseProgress, mergePlan, nextDue};
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SeriesProgress;

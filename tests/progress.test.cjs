@@ -115,3 +115,13 @@ test('a second import with no changes does not rewrite the saved file', () => {
   store.apply(result);
   assert.equal(storage.writes,0);
 });
+
+test('review navigation visits later due words and wraps across courses',()=>{
+ const {nextDue}=require('../skills/series-english/assets/web/progress.js');
+ const due=[{ci:0,wi:1},{ci:0,wi:2},{ci:1,wi:1}];
+ assert.equal(nextDue(due,0,0),due[0]);
+ assert.equal(nextDue(due,0,1),due[1]);
+ assert.equal(nextDue(due,0,2),due[2]);
+ assert.equal(nextDue(due,1,1),due[0]);
+ assert.equal(nextDue([],1,1),null);
+});
