@@ -97,7 +97,19 @@ const SeriesProgress = (() => {
         try { write(records); return true; }
         catch { return false; }
       },
-      preview(raw, addOnly) { return mergePlan(records, parseProgress(raw), addOnly); },
+      preview(raw, addOnly, currentKeys = null) {
+        const incoming = parseProgress(raw);
+        const keys = Object.keys(incoming);
+        let skipped = 0;
+        if (currentKeys) {
+          for (const key of keys) {
+            if (currentKeys.has(key)) continue;
+            delete incoming[key];
+            skipped++;
+          }
+        }
+        return {...mergePlan(records,incoming,addOnly), skipped};
+      },
       apply(plan) {
         if (records !== plan.base) throw Error('本页记录有变化，请重新预览。');
         if (!plan.added && !plan.updated) return;

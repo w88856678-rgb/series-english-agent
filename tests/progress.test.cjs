@@ -125,3 +125,17 @@ test('review navigation visits later due words and wraps across courses',()=>{
  assert.equal(nextDue(due,1,1),due[0]);
  assert.equal(nextDue([],1,1),null);
 });
+
+test('episode-scoped restore skips other episodes even if their terms match',()=>{
+  const storage=memory({[a]:state(1)});
+  const store=openStore(()=>storage);
+  const raw=data({[a]:state(2,'review'),[b]:state(3),[c]:state(3)});
+  const filtered=store.preview(raw,false,new Set([b]));
+  assert.equal(filtered.skipped,2);
+  assert.equal(filtered.added,1);
+  store.apply(filtered);
+  assert.equal(store.records[a].status,'known');
+  assert.ok(store.records[b]);
+  assert.equal(store.records[c],undefined);
+  assert.equal(store.preview(raw,false).skipped,0);
+});

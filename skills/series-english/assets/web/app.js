@@ -83,6 +83,7 @@ function bindRestore() {
   const dialog = $('restore-dialog');
   const confirm = $('restore-confirm');
   const addOnly = $('add-only');
+  const onlyHere = $('only-here');
   const size = window.matchMedia('(max-width: 550px)').matches ? 2 : 3;
   const labels = new Map();
   for (const course of catalog.courses) {
@@ -129,13 +130,14 @@ function bindRestore() {
   }
 
   function preview() {
-    plan = progress.preview(raw, addOnly.checked);
+    const scope=onlyHere.checked ? new Set(current().words.map(w=>key(current(),w))) : null;
+    plan = progress.preview(raw, addOnly.checked, scope);
     offset = 0;
     const count = plan.added + plan.updated;
     const outside = plan.changes.filter(row => !labels.has(row.key) && row.action !== 'kept').length;
     $('restore-total').textContent = '现有 ' + Object.keys(progress.records).length + ' 条，合并后 ' + plan.total + ' 条';
     $('restore-counts').textContent = '新增 ' + plan.added + '　更新 ' + plan.updated +
-      '　保留本机 ' + plan.kept + '　相同 ' + plan.unchanged;
+      '　保留本机 ' + plan.kept + '　相同 ' + plan.unchanged + (plan.skipped?'　范围外跳过 '+plan.skipped:'');
     $('restore-outside').textContent = outside ?
       '其中 ' + outside + ' 条属于其他课程，保留到对应课程可用时再显示。' : '';
     $('restore-error').textContent = !progress.readable ?
@@ -149,6 +151,7 @@ function bindRestore() {
     raw = null;
     plan = null;
     addOnly.checked = false;
+    onlyHere.checked = false;
     $('restore-changes').replaceChildren();
     $('restore-error').textContent = '';
     fileInput.value = '';
@@ -156,7 +159,7 @@ function bindRestore() {
 
   $('restore-back').onclick = () => { offset -= size; showPage(); };
   $('restore-next').onclick = () => { offset += size; showPage(); };
-  addOnly.onchange = preview;
+  onlyHere.onchange = addOnly.onchange = preview;
   dialog.onclose = reset;
   $('restore-cancel').onclick = () => dialog.close();
   confirm.onclick = () => {

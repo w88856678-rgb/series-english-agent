@@ -110,3 +110,5 @@ Python 工具测试覆盖字幕解析、无依据表达拒绝、重复与路径�
 ```sh
 python3 skills/series-english/scripts/course.py review private/progress.json --library library --limit 5 --output private/review.json
 ```
+
+恢复时可勾选「仅合并当前这一集的词条」。界面将显示范围外跳过的条数。它可以和「只补缺失记录」一起使用，不会删除或修改其他课的已有记录。
