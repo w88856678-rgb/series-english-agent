@@ -112,3 +112,7 @@ python3 skills/series-english/scripts/course.py review private/progress.json --l
 ```
 
 恢复时可勾选「仅合并当前这一集的词条」。界面将显示范围外跳过的条数。它可以和「只补缺失记录」一起使用，不会删除或修改其他课的已有记录。
+
+### 只看数量的进度摘要
+
+`python3 skills/series-english/scripts/course.py summary private/progress.json --library library` 仅在本地统计课程总数、词条数、已掌握、待复习、未标记及库外记录数。同一个表达在不同集分开统计，已掌握但到期的词仍需要复习，因此两类数字会重叠。摘要不输出词条内容。

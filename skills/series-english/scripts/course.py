@@ -304,6 +304,26 @@ def read_progress(progress_path):
     return records
 
 
+def progress_summary(library, progress_path):
+    """Count known/due words without exposing any text from the lessons."""
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).timestamp() * 1000
+    records = read_progress(progress_path)
+    courses = read_json(Path(library) / "catalog.json")["courses"]
+    total = known = due = tracked = 0
+    for course in courses:
+        for word in course["words"]:
+            total += 1
+            state = records.get(course["id"]+"::"+word["key"])
+            if state is None:
+                continue
+            tracked += 1
+            known += int(state["status"] == "known")
+            due += int(state["status"] == "review" or state["due"] <= now)
+    return {"courses":len(courses), "entries":total, "known":known, "due":due,
+            "unmarked":total-tracked, "outsideLibrary":len(records)-tracked}
+
+
 def review(library, progress_path, *, course_id=None, limit=None):
     records = read_progress(progress_path)
     from datetime import datetime, timezone
@@ -375,6 +395,9 @@ def main():
     p.add_argument("--output", help="将复习包写到课程库外的新文件")
     p.add_argument("--course", help="只复习指定课程编号")
     p.add_argument("--limit", type=int, help="限制练习数量，优先手动标记的待复习词")
+    p = sub.add_parser("summary", help="仅统计进度，不输出词条原文")
+    p.add_argument("progress")
+    p.add_argument("--library", required=True)
     args = parser.parse_args()
     try:
         if args.command == "init": result = init_library(args.library, args.demo)
@@ -383,6 +406,7 @@ def main():
         elif args.command == "add": result = add_course(read_json(args.course), read_json(args.evidence), args.library, args.replace)
         elif args.command == "export": result = export_course(
             args.library, args.course_id, args.output, anki_by_episode=args.anki_by_episode)
+        elif args.command == "summary": result = progress_summary(args.library, args.progress)
         elif args.command == "review":
             result = review(args.library, args.progress, course_id=args.course, limit=args.limit)
             if args.output:

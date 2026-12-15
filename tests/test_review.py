@@ -59,3 +59,11 @@ class TestReview(unittest.TestCase):
             m.export_review(result,self.library/'public.json',self.library)
         self.assertEqual(m.read_json(self.file)['records'],self.rows)
         self.assertEqual(list(self.root.glob('**/*.tmp')),[])
+
+    def test_anonymous_summary_separates_due_known_and_missing(self):
+        self.rows[self.keys[0]]=dict(status='known',due=0)
+        self.rows['absent::private']=dict(status='review',due=0)
+        self.save()
+        summary=m.progress_summary(self.library,self.file)
+        self.assertEqual(summary,{'courses':2,'entries':15,'known':1,'due':2,
+                                  'unmarked':13,'outsideLibrary':1})
