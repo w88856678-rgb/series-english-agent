@@ -35,3 +35,14 @@ class TestReview(unittest.TestCase):
         self.save()
         result=m.review(self.library,self.file)
         self.assertEqual([r['course'] for r in result['words']],[self.ids[1]])
+
+    def test_course_filter_and_prioritized_limit(self):
+        self.rows[self.keys[0]]=dict(status='known',due=0)
+        self.save()
+        limited=m.review(self.library,self.file,limit=1)
+        self.assertEqual(limited['dueCount'],1)
+        self.assertEqual(limited['words'][0]['course'],self.ids[1])
+        self.assertEqual(m.review(self.library,self.file,course_id=self.ids[0])['words'][0]['course'], self.ids[0])
+        for options in [{'course_id':'absent'},{'limit':0},{'limit':-1}]:
+            with self.assertRaises(ValueError):
+                m.review(self.library,self.file,**options)

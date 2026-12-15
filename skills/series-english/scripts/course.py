@@ -292,16 +292,28 @@ def read_progress(progress_path):
     return records
 
 
-def review(library, progress_path):
+def review(library, progress_path, *, course_id=None, limit=None):
     records = read_progress(progress_path)
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc).timestamp() * 1000
     result = []
-    for c in read_json(Path(library) / "catalog.json")["courses"]:
+    courses = read_json(Path(library) / "catalog.json")["courses"]
+    if course_id is not None:
+        courses = [c for c in courses if c["id"] == course_id]
+        if not courses:
+            raise ValueError("复习课程不存在。")
+    if limit is not None and (type(limit) is not int or limit < 1):
+        raise ValueError("复习数量必须为正整数。")
+    for c in courses:
         for w in c["words"]:
             state = records.get(c["id"] + "::" + w["key"], {})
             if state.get("status") == "review" or (type(state.get("due")) in (int, float) and state["due"] <= now):
                 result.append({"course": c["id"], "term": w["term"], "meaning": w["meaning"], "sentence": w["sentence"], "status": state.get("status")})
+    if limit is not None:
+        result.sort(key=lambda r: (
+            r["status"] != "review", records[r["course"] + "::" + term_key(r["term"])]["due"]
+        ))
+        result = result[:limit]
     return {"dueCount": len(result), "words": result}
 
 
@@ -332,6 +344,8 @@ def main():
     p.add_argument("--anki-by-episode", action="store_true",
                    help="在卡片正面附上课程编号和词条，避免跨集相同例句合并")
     p = sub.add_parser("review"); p.add_argument("progress"); p.add_argument("--library", required=True)
+    p.add_argument("--course", help="只复习指定课程编号")
+    p.add_argument("--limit", type=int, help="限制练习数量，优先手动标记的待复习词")
     args = parser.parse_args()
     try:
         if args.command == "init": result = init_library(args.library, args.demo)
@@ -340,7 +354,7 @@ def main():
         elif args.command == "add": result = add_course(read_json(args.course), read_json(args.evidence), args.library, args.replace)
         elif args.command == "export": result = export_course(
             args.library, args.course_id, args.output, anki_by_episode=args.anki_by_episode)
-        elif args.command == "review": result = review(args.library, args.progress)
+        elif args.command == "review": result = review(args.library, args.progress, course_id=args.course, limit=args.limit)
         else:
             root = Path(args.library).resolve()
             if not (root / "catalog.json").exists(): raise ValueError("课程库不存在，请先 init。")
