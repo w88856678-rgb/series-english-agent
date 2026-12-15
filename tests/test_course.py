@@ -44,6 +44,19 @@ class CourseTests(unittest.TestCase):
         bad = copy.deepcopy(self.lesson); bad['words'][0]['sentence']=self.evidence['lines'][0]['text']
         with self.assertRaises(ValueError): m.validate(bad,self.evidence)
 
+    def test_ambiguous_evidence_cannot_overwrite_a_real_line(self):
+        for item in [None, {"id": True, "text": "x"}, {"id": 1, "text": "different"},
+                     {"id": 55, "text": "   "}]:
+            with self.assertRaises(ValueError):
+                m.validate(self.lesson, dict(self.evidence, lines=self.evidence["lines"]+[item]))
+
+    def test_reject_terms_that_cannot_be_restored_by_browser(self):
+        for value in ("?!", "x"*600):
+            sample=copy.deepcopy(self.lesson)
+            sample["words"][0]["term"]=value
+            with self.assertRaisesRegex(ValueError, "进度编号"):
+                m.validate(sample,self.evidence)
+
     def test_word_boundary(self):
         bad=copy.deepcopy(self.lesson);bad['words'][0]['sourceForm']='ick'
         with self.assertRaises(ValueError): m.validate(bad,self.evidence)

@@ -147,12 +147,22 @@ def validate(course, evidence):
             raise ValueError(name + " 必须是 1–999 的整数。")
     for name in ("series", "title", "language", "source"):
         string(course, name)
+    if not isinstance(evidence, dict) or not isinstance(evidence.get("lines"), list):
+        raise ValueError("字幕证据缺少行列表。")
     if course["source"] != evidence.get("source"):
         raise ValueError("课程来源必须与 prepare 的来源一致。")
     words = course.get("words")
     if not isinstance(words, list) or not 1 <= len(words) <= 100:
         raise ValueError("每集需要 1–100 个词条；不为凑数虚构词汇。")
-    lines = {r["id"]: r["text"] for r in evidence["lines"]}
+    lines = {}
+    for i, entry in enumerate(evidence["lines"], 1):
+        if not isinstance(entry, dict) or type(entry.get("id")) is not int or entry["id"] < 1:
+            raise ValueError(f"第 {i} 行证据编号无效。")
+        if entry["id"] in lines:
+            raise ValueError(f"第 {i} 行证据编号重复。")
+        if not isinstance(entry.get("text"), str) or not entry["text"].strip():
+            raise ValueError(f"第 {i} 行证据没有正文。")
+        lines[entry["id"]] = entry["text"]
     keys = set()
     for word in words:
         if not isinstance(word, dict):
@@ -160,6 +170,8 @@ def validate(course, evidence):
         for name in ("term", "meaning", "ipa", "sentence", "translation", "tip", "sourceForm"):
             string(word, name)
         key = term_key(word["term"])
+        if not key or len(key) + len(slug) + 12 > 600:
+            raise ValueError("表达无法生成有效的进度编号，请检查内容和长度。")
         if key in keys:
             raise ValueError("本集存在重复词条：" + word["term"])
         keys.add(key)
