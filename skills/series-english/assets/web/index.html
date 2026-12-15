@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>一集一练 · Series English Agent</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>一集一练 · Series English Agent</title><link rel="stylesheet" href="style.css"><script defer src="progress.js"></script><script defer src="app.js"></script></head>
 <body>
 <aside><a class="brand" href="./">▤ 一集一练 <i></i></a><p class="muted caps">SERIES ENGLISH AGENT</p><label for="course">我的课程</label><select id="course" aria-label="选择课程"></select><div class="collection"><span>PLAY<br>LEARN<br>REPEAT.</span><p>把听过的表达，<br>变成自己的英语。</p></div><div class="index-title">本集词汇 <span id="count"></span></div><nav id="words" aria-label="词汇目录"></nav><div class="side-foot">每天一小段，慢慢听懂。</div></aside>
 <main><header><span>我的学习 / <b id="series">课程库</b></span><span id="save-status" role="status">学习记录保存在此浏览器</span></header>
@@ -8,5 +8,24 @@
 <article id="card"><div class="card-top"><span id="position" class="caps"></span><span id="repeat" class="tag"></span></div><div class="term-row"><h2 id="term"></h2><button id="speak-term" class="sound" aria-label="播放词组发音">▷</button></div><p id="ipa" class="muted"></p><p id="meaning" class="meaning"></p><div class="example"><p class="example-label">放进一句话里 <span>原创练习句</span></p><div class="sentence-row"><p id="sentence"></p><button id="speak-sentence" aria-label="播放例句发音">▷</button></div><p id="translation" class="muted"></p></div><div class="tip"><span>用法笔记</span><p id="tip"></p></div><div class="card-bottom"><span>♫ 浏览器合成语音</span><span id="play-status" role="status"></span></div></article>
 <div class="actions"><button id="prev">← 上一个</button><div><button id="review" aria-pressed="false">↺ 待复习</button><button id="known" aria-pressed="false">✓ 已掌握</button></div><button id="next" class="primary">下一个 →</button></div>
 <section class="review-panel"><div><h3>把学过的，再记牢一点</h3><p id="due" class="muted"></p></div><button id="due-next">开始复习 →</button></section>
-<footer><p id="source"></p><p>声音由设备提供；缺少英语语音时，请在系统设置中安装。此版本不录音、不评分。</p><div class="backup"><button id="export">导出学习进度</button><label class="file-button">恢复学习进度<input type="file" id="import" accept=".json,application/json"></label></div><p>导出的进度文件可交给学习 Agent，生成针对你的复习练习。清除浏览器数据会丢失未备份的记录。</p></footer>
-</section></main></body></html>
+<footer><p id="source"></p><p>声音由设备提供；缺少英语语音时，请在系统设置中安装。此版本不录音、不评分。</p><div class="backup"><button id="export">导出学习进度</button><label class="file-button">恢复学习进度<input type="file" id="import" accept=".json,application/json"></label></div><p id="restore-note" role="status"></p><p>导出的进度文件可交给学习 Agent，生成针对你的复习练习。清除浏览器数据会丢失未备份的记录。</p></footer>
+</section></main>
+<dialog id="restore-dialog" aria-labelledby="restore-title" aria-describedby="restore-policy">
+  <h2 id="restore-title">核对学习进度</h2>
+  <p id="restore-total"></p>
+  <p id="restore-policy">同一词条按更新时间合并，时间相同则保留本机版本。备份没有的本机记录会保留。</p>
+  <label class="restore-option"><input type="checkbox" id="add-only">只补缺失记录，保留本机已有进度</label>
+  <div id="restore-counts" role="status"></div>
+  <p id="restore-outside"></p>
+  <ul id="restore-changes" aria-label="合并差异"></ul>
+  <div id="restore-pages" hidden>
+    <button type="button" id="restore-back">上一页</button>
+    <span id="restore-page" aria-live="polite"></span>
+    <button type="button" id="restore-next">下一页</button>
+  </div>
+  <div id="restore-error" role="alert"></div>
+  <div class="restore-actions">
+    <button id="restore-cancel" type="button" autofocus>取消</button>
+    <button id="restore-confirm" type="button" class="primary" disabled>确认合并</button>
+  </div>
+</dialog></body></html>

@@ -1,35 +1,21 @@
 const $ = id => document.getElementById(id);
-const storageKey = 'series-english-progress-v1';
-let catalog, ci = 0, wi = 0, hidden = false, records = Object.create(null), loop = false, generation = 0, timer, speaking;
+const progress = SeriesProgress.openStore(() => window.localStorage);
+let catalog, ci = 0, wi = 0, hidden = false, loop = false, generation = 0, timer, speaking;
 const synth = window.speechSynthesis;
 const current = () => catalog.courses[ci];
 const word = () => current().words[wi];
 const key = (c = current(), w = word()) => `${c.id}::${w.key}`;
 function report(message) { $('error').textContent = message; $('error').hidden = !message; }
-function save() {
-  try { localStorage.setItem(storageKey, JSON.stringify({schemaVersion:1, records})); $('save-status').textContent = '进度已保存在此浏览器'; }
-  catch { $('save-status').textContent = '无法保存，请立即导出进度备份'; }
-}
-function validRecords(data) {
-  if (data?.schemaVersion !== 1 || !data.records || typeof data.records !== 'object' || Array.isArray(data.records)) throw Error('无效的进度文件');
-  const out = Object.create(null);
-  const pairs = Object.entries(data.records);
-  if (pairs.length > 50000) throw Error('进度文件过大');
-  for (const [k,v] of pairs) {
-    if (!k.includes('::') || k.length > 600 || !v || !['known','review'].includes(v.status) || !Number.isFinite(v.due) || !Number.isFinite(v.updatedAt) || !Number.isInteger(v.streak) || v.streak < 0 || v.streak > 100) throw Error('进度字段无效');
-    out[k] = {status:v.status,due:v.due,streak:v.streak,updatedAt:v.updatedAt};
-  }
-  return out;
-}
 function mark(status) {
-  const old = records[key()], now = Date.now();
+  const old = progress.records[key()], now = Date.now();
   const streak = status === 'known' ? Math.min((old?.streak || 0) + 1, 100) : 0;
-  records[key()] = {status, streak, updatedAt:now, due:status === 'review' ? now : now + [1,3,7,14,30][Math.min(streak-1,4)] * 86400000};
-  save(); render();
+  const saved = progress.mark(key(), {status, streak, updatedAt:now, due:status === 'review' ? now : now + [1,3,7,14,30][Math.min(streak-1,4)] * 86400000});
+  $('save-status').textContent = saved ? '进度已保存在此浏览器' : '这次标记仅在本页生效，请先导出进度备份。';
+  render();
 }
 function dueWords() {
   return catalog.courses.flatMap((c,cidx) => c.words.flatMap((w,widx) => {
-    const r = records[key(c,w)];
+    const r = progress.records[key(c,w)];
     return r && (r.status === 'review' || r.due <= Date.now()) ? [{ci:cidx,wi:widx}] : [];
   }));
 }
@@ -81,14 +67,139 @@ function render() {
   for (const name of ['meaning','translation','tip']) $(name).textContent = hidden ? '中文已隐藏，试着回忆一下' : w[name];
   $('hide').textContent = hidden ? '◉ 显示中文' : '◉ 隐藏中文'; $('hide').setAttribute('aria-pressed',String(hidden));
   $('prev').disabled = wi===0; $('next').disabled = wi===c.words.length-1;
-  for (const s of ['review','known']) $(s).setAttribute('aria-pressed',String(records[key()]?.status===s));
+  for (const s of ['review','known']) $(s).setAttribute('aria-pressed',String(progress.records[key()]?.status===s));
   $('source').textContent = `来源：${c.source}。复习标记按已导入课程的季、集顺序计算，例句为原创。`;
-  const count = c.words.filter(x=>records[key(c,x)]?.status==='known').length;
+  const count = c.words.filter(x=>progress.records[key(c,x)]?.status==='known').length;
   $('count').textContent = `${count} / ${c.words.length} 已掌握`;
   $('words').replaceChildren();
   c.words.forEach((x,i)=> { const b=document.createElement('button'); b.className=i===wi?'active':''; b.textContent=`${String(i+1).padStart(2,'0')}  ${x.term}`; if(x.review){const s=document.createElement('small');s.textContent='复习';b.append(s);}b.onclick=()=>choose(ci,i);$('words').append(b); });
   const due=dueWords(); $('due').textContent=`当前有 ${due.length} 个待复习或已到复习时间的表达。`; $('due-next').disabled=!due.length;
 }
+// File contents are parsed locally and live only for the lifetime of the preview.
+function bindRestore() {
+  const fileInput = $('import');
+  const dialog = $('restore-dialog');
+  const confirm = $('restore-confirm');
+  const addOnly = $('add-only');
+  const size = window.matchMedia('(max-width: 550px)').matches ? 2 : 3;
+  const labels = new Map();
+  for (const course of catalog.courses) {
+    for (const item of course.words) {
+      labels.set(key(course, item), course.title + ' / ' + item.term);
+    }
+  }
+  let raw = null, plan = null, offset = 0, request = 0;
+
+  function status(label, value) {
+    const cell = document.createElement('span');
+    const name = document.createElement('b');
+    name.textContent = label;
+    cell.append(name);
+    if (!value) {
+      cell.append('无记录');
+    } else {
+      const kind = value.status === 'known' ? '已掌握' : '待复习';
+      cell.append(kind + '，连续 ' + value.streak + ' 次');
+      const date = document.createElement('small');
+      date.textContent = '更新于 ' + new Date(value.updatedAt).toLocaleString('zh-CN') +
+        '，复习日 ' + new Date(value.due).toLocaleDateString('zh-CN');
+      cell.append(date);
+    }
+    return cell;
+  }
+
+  function showPage() {
+    const rows = $('restore-changes');
+    rows.replaceChildren();
+    for (const item of plan.changes.slice(offset, offset + size)) {
+      const row = document.createElement('li');
+      const title = document.createElement('strong');
+      const action = {added:'新增', updated:'更新', kept:'保留本机'}[item.action];
+      title.textContent = action + '　' + (labels.get(item.key) || '当前课程库外的记录');
+      row.append(title, status('本机',item.before),status('备份',item.candidate));
+      rows.append(row);
+    }
+    $('restore-pages').hidden = plan.changes.length <= size;
+    $('restore-back').disabled = offset === 0;
+    $('restore-next').disabled = offset + size >= plan.changes.length;
+    $('restore-page').textContent = (offset / size + 1) + ' / ' + Math.ceil(plan.changes.length / size);
+    dialog.scrollTop = 0;
+  }
+
+  function preview() {
+    plan = progress.preview(raw, addOnly.checked);
+    offset = 0;
+    const count = plan.added + plan.updated;
+    const outside = plan.changes.filter(row => !labels.has(row.key) && row.action !== 'kept').length;
+    $('restore-total').textContent = '现有 ' + Object.keys(progress.records).length + ' 条，合并后 ' + plan.total + ' 条';
+    $('restore-counts').textContent = '新增 ' + plan.added + '　更新 ' + plan.updated +
+      '　保留本机 ' + plan.kept + '　相同 ' + plan.unchanged;
+    $('restore-outside').textContent = outside ?
+      '其中 ' + outside + ' 条属于其他课程，保留到对应课程可用时再显示。' : '';
+    $('restore-error').textContent = !progress.readable ?
+      '无法读取本机保存的进度。请先导出本页记录，不会覆盖原数据。' : '';
+    confirm.disabled = !count || !progress.readable;
+    confirm.textContent = count ? '确认合并 ' + count + ' 条' : '无需合并';
+    showPage();
+  }
+
+  function reset() {
+    raw = null;
+    plan = null;
+    addOnly.checked = false;
+    $('restore-changes').replaceChildren();
+    $('restore-error').textContent = '';
+    fileInput.value = '';
+  }
+
+  $('restore-back').onclick = () => { offset -= size; showPage(); };
+  $('restore-next').onclick = () => { offset += size; showPage(); };
+  addOnly.onchange = preview;
+  dialog.onclose = reset;
+  $('restore-cancel').onclick = () => dialog.close();
+  confirm.onclick = () => {
+    if (!plan || confirm.disabled) return;
+    try {
+      progress.apply(plan);
+    } catch (err) {
+      $('restore-error').textContent = err.message;
+      return;
+    }
+    const applied = plan.added + plan.updated;
+    dialog.close();
+    render();
+    $('save-status').textContent = '已合并并保存 ' + applied + ' 条记录';
+    $('restore-note').textContent = '恢复完成。已写入 ' + applied + ' 条记录。';
+  };
+
+  fileInput.onchange = async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    const sequence = ++request;
+    fileInput.value = '';
+    stop();
+    $('restore-note').textContent = '正在本地检查备份…';
+    try {
+      if (file.size > 10000000) throw Error('进度文件超过 10 MB。');
+      let decoded;
+      try {
+        decoded = new TextDecoder('utf-8', {fatal:true}).decode(await file.arrayBuffer());
+      } catch {
+        throw Error('请检查文件是否可读并使用 UTF-8 编码。');
+      }
+      if (sequence !== request) return;
+      raw = decoded;
+      preview();
+      $('restore-note').textContent = '';
+      dialog.showModal();
+    } catch (err) {
+      if (sequence !== request) return;
+      reset();
+      $('restore-note').textContent = err.message + ' 本机进度未更改。';
+    }
+  };
+}
+
 async function boot() {
   if (location.protocol === 'file:') {
     $('title').textContent='请从学习网址打开';
@@ -101,7 +212,7 @@ async function boot() {
     const response=await fetch('./catalog.json'); if(!response.ok) throw Error('课程库读取失败');
     catalog=await response.json();
     if(!catalog.courses?.length){$('title').textContent='你的下一集，从这里开始';report('课程库还没有课程。请让学习 Agent 导入字幕并添加课程，或使用 --demo 创建示例库。');document.querySelectorAll('button,select').forEach(e=>e.disabled=true);$('card').hidden=true;return;}
-    try { const raw=localStorage.getItem(storageKey); if(raw) records=validRecords(JSON.parse(raw)); } catch { $('save-status').textContent='未能读取保存记录；导入备份可恢复'; }
+    if (!progress.readable) $('save-status').textContent='原进度无法读取，已暂停覆盖。请导出本页记录。';
     catalog.courses.forEach((c,i)=>{const o=document.createElement('option');o.value=i;o.textContent=`${c.series} · S${c.season}E${c.episode} · ${c.title}`;$('course').append(o);});
     $('course').onchange=()=>choose(Number($('course').value),0);
     $('hide').onclick=()=>{hidden=!hidden;render();};
@@ -111,8 +222,8 @@ async function boot() {
     $('auto').onclick=()=>{if(loop){stop();return;}stop();loop=true;$('auto').textContent='Ⅱ 停止跟读';play('term',true);};
     $('voice').onchange=stop; $('rate').onchange=stop;
     $('due-next').onclick=()=>{const due=dueWords();const p=due.find(x=>x.ci!==ci||x.wi!==wi)||due[0];if(p)choose(p.ci,p.wi);};
-    $('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:1,records},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='series-english-progress.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
-    $('import').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.size>10_000_000)throw Error('进度文件过大');const incoming=validRecords(JSON.parse(await f.text()));for(const [k,v] of Object.entries(incoming)){if(!records[k]||v.updatedAt>records[k].updatedAt)records[k]=v;}save();render();report('');}catch(err){report(err.message);}finally{e.target.value='';}};
+    $('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:1,records:progress.records},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='series-english-progress.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+    bindRestore();
     voices(); synth?.addEventListener('voiceschanged',voices); window.addEventListener('pagehide',stop); render();
   } catch(err){$('title').textContent='课程未能加载';report(`无法打开课程：${err.message}。请确认启动的是已初始化的课程库，然后刷新重试。`);}
 }

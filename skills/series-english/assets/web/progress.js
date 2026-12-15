@@ -1,0 +1,111 @@
+'use strict';
+
+// No DOM or network access here. Only a confirmed restore may replace the saved snapshot.
+const SeriesProgress = (() => {
+  const storageKey = 'series-english-progress-v1';
+  const maxRecords = 50000;
+  const time = value => Number.isSafeInteger(value) && value >= 0 && value <= 8640000000000000;
+
+  function parseProgress(raw) {
+    let data;
+    try {
+      data = JSON.parse(raw.replace(/^\uFEFF/, ''));
+    } catch {
+      throw Error('文件无法解析，请选择导出的 JSON 进度文件。');
+    }
+    if (data?.schemaVersion !== 1 || !data.records ||
+        typeof data.records !== 'object' || Array.isArray(data.records)) {
+      throw Error('进度格式或版本不匹配。');
+    }
+    const pairs = Object.entries(data.records);
+    if (pairs.length > maxRecords) throw Error('进度记录超过上限。');
+    const out = Object.create(null);
+    for (const [key, row] of pairs) {
+      const split = key.indexOf('::');
+      if (split < 1 || !key.slice(0, split).trim() || !key.slice(split + 2).trim() ||
+          key.length > 600 || !row || !['known', 'review'].includes(row.status) ||
+          !time(row.due) || !time(row.updatedAt) || !Number.isInteger(row.streak) ||
+          row.streak < 0 || row.streak > 100) {
+        throw Error('文件中存在无效的学习记录，未应用任何改动。');
+      }
+      out[key] = {status:row.status, due:row.due, streak:row.streak, updatedAt:row.updatedAt};
+    }
+    return out;
+  }
+
+  function mergePlan(local, incoming, addOnly = false) {
+    const next = Object.assign(Object.create(null), local);
+    const changes = [];
+    let added = 0, updated = 0, unchanged = 0, kept = 0;
+    for (const [key, candidate] of Object.entries(incoming)) {
+      const before = local[key];
+      if (before && before.status === candidate.status && before.streak === candidate.streak &&
+          before.due === candidate.due && before.updatedAt === candidate.updatedAt) {
+        unchanged++;
+        continue;
+      }
+      if (before && (addOnly || before.updatedAt >= candidate.updatedAt)) {
+        kept++;
+        changes.push({key, before, candidate, after:before, action:'kept'});
+      } else {
+        if (before) updated++;
+        else added++;
+        next[key] = candidate;
+        changes.push({key, before, candidate, after:candidate, action:before ? 'updated' : 'added'});
+      }
+    }
+    const total = Object.keys(next).length;
+    if (total > maxRecords) throw Error('合并后记录超过上限，原进度已保留。');
+    return {base:local, next, changes, total, added, updated, unchanged, kept};
+  }
+
+  function openStore(getStorage) {
+    let saved, readable = false, records = Object.create(null);
+    try {
+      saved = getStorage().getItem(storageKey);
+      if (saved !== null) records = parseProgress(saved);
+      readable = true;
+    } catch {
+      // Preserve inaccessible or damaged data. The learner can still export this session.
+    }
+
+    function write(next) {
+      if (!readable) throw Error('无法读取原进度，已暂停覆盖。请先导出本页进度。');
+      let storage, current;
+      try {
+        storage = getStorage();
+        current = storage.getItem(storageKey);
+      } catch {
+        throw Error('无法读取浏览器存储，原进度未改动。');
+      }
+      if (saved !== current) throw Error('另一页面的记录有变化。请先导出本页进度，再刷新并重新预览。');
+      const payload = JSON.stringify({schemaVersion:1, records:next});
+      try {
+        storage.setItem(storageKey, payload);
+      } catch {
+        throw Error('无法保存进度，请检查浏览器存储权限和剩余空间。');
+      }
+      saved = payload;
+    }
+
+    return {
+      readable,
+      get records() { return records; },
+      mark(key, value) {
+        // Ordinary practice is still usable in memory when storage is full.
+        records = Object.assign(Object.create(null), records, {[key]:value});
+        try { write(records); return true; }
+        catch { return false; }
+      },
+      preview(raw, addOnly) { return mergePlan(records, parseProgress(raw), addOnly); },
+      apply(plan) {
+        if (records !== plan.base) throw Error('本页记录有变化，请重新预览。');
+        if (!plan.added && !plan.updated) return;
+        write(plan.next);
+        records = plan.next;
+      },
+    };
+  }
+  return {openStore, parseProgress, mergePlan};
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = SeriesProgress;
