@@ -268,16 +268,38 @@ def export_course(library, course_id, output, *, anki_by_episode=False):
     return {"output": str(dest)}
 
 
+def read_progress(progress_path):
+    if Path(progress_path).stat().st_size > 10000000:
+        raise ValueError("进度文件超过 10 MB。")
+    data = read_json(progress_path)
+    if not isinstance(data, dict) or type(data.get("schemaVersion")) is not int or data.get("schemaVersion") != VERSION:
+        raise ValueError("学习记录版本无效。")
+    records = data.get("records")
+    if not isinstance(records, dict) or len(records) > 50000:
+        raise ValueError("学习记录列表无效。")
+    for i, (key, entry) in enumerate(records.items(), 1):
+        course, _, term = key.partition("::")
+        if (not course.strip() or not term.strip() or len(key)>600 or not isinstance(entry, dict)
+                or entry.get("status") not in ("known", "review")):
+            raise ValueError(f"第 {i} 条学习记录无效。")
+        for field in ("due", "updatedAt"):
+            if field == "updatedAt" and field not in entry:
+                continue  # Older review-only exports did not store the last edit time.
+            if type(entry.get(field)) is not int or not 0 <= entry[field] <= 8640000000000000:
+                raise ValueError(f"第 {i} 条记录的 {field} 无效。")
+        if type(entry.get("streak",0)) is not int or not 0 <= entry.get("streak",0) <= 100:
+            raise ValueError(f"第 {i} 条记录的 streak 无效。")
+    return records
+
+
 def review(library, progress_path):
-    progress = read_json(progress_path)
-    if progress.get("schemaVersion") != VERSION or not isinstance(progress.get("records"), dict):
-        raise ValueError("不是有效的学习记录导出文件。")
+    records = read_progress(progress_path)
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc).timestamp() * 1000
     result = []
     for c in read_json(Path(library) / "catalog.json")["courses"]:
         for w in c["words"]:
-            state = progress["records"].get(c["id"] + "::" + w["key"], {})
+            state = records.get(c["id"] + "::" + w["key"], {})
             if state.get("status") == "review" or (type(state.get("due")) in (int, float) and state["due"] <= now):
                 result.append({"course": c["id"], "term": w["term"], "meaning": w["meaning"], "sentence": w["sentence"], "status": state.get("status")})
     return {"dueCount": len(result), "words": result}
