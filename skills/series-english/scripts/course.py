@@ -191,7 +191,8 @@ def validate(course, evidence):
 
 def public_course(course):
     result = {k: course[k] for k in ("schemaVersion", "seriesId", "series", "season", "episode", "title", "language", "source")}
-    result["id"] = f'{course["seriesId"]}-s{course["season"]:02d}e{course["episode"]:02d}'
+    result["seriesId"] = course["seriesId"].strip()
+    result["id"] = f'{result["seriesId"]}-s{course["season"]:02d}e{course["episode"]:02d}'
     result["words"] = []
     for w in course["words"]:
         row = {k: w[k] for k in ("term", "meaning", "ipa", "sentence", "translation", "tip")}
@@ -211,19 +212,60 @@ def annotate(courses):
     return courses
 
 
-def add_course(course, evidence, library, replace=False):
+def replacement_summary(previous, item, courses, prior_reviews):
+    """Compare the validated catalog projections without printing lesson text."""
+    old = {w["key"]: w for w in previous["words"]} if previous else {}
+    new = {w["key"]: w for w in item["words"]}
+    shared = old.keys() & new.keys()
+    updated = sum(old[k] != new[k] for k in shared)
+    changed_reviews = sum(
+        prior_reviews[(c["id"], w["key"])] != (w["review"], w["firstEpisode"])
+        for c in courses if c["id"] != item["id"] for w in c["words"]
+    )
+    return {
+        "dryRun": True, "course": item["id"], "action": "replace" if previous else "add",
+        "added": len(new.keys() - shared), "removed": len(old.keys() - shared),
+        "updated": updated, "unchanged": len(shared) - updated,
+        "reordered": [k for k in old if k in shared] != [k for k in new if k in shared],
+        "metadataChanged": bool(previous and any(
+            previous.get(k) != v for k, v in item.items() if k != "words")),
+        "otherReviewChanges": changed_reviews,
+    }
+
+
+def add_course(course, evidence, library, replace=False, *, dry_run=False):
     validate(course, evidence)
     root = Path(library)
     if not (root / "index.html").exists():
         raise ValueError("请先 init 建立独立课程库。")
     target = root / "catalog.json"
     catalog = read_json(target)
+    courses = catalog["courses"]
     item = public_course(course)
-    exists = any(c["id"] == item["id"] for c in catalog["courses"])
-    if exists and not replace:
-        raise ValueError("课程已经存在；只有明确更新时才使用 --replace。")
-    catalog["courses"] = [c for c in catalog["courses"] if c["id"] != item["id"]] + [item]
-    annotate(catalog["courses"])
+    positions = [i for i, c in enumerate(courses) if c["id"] == item["id"]]
+    # Existing progress keys include the stored course ID. Never silently rename it.
+    for c in courses:
+        if (c["id"] != item["id"] and c["season"] == item["season"]
+                and c["episode"] == item["episode"] and c["seriesId"].strip() == item["seriesId"]):
+            raise ValueError("同一剧集的旧编号与当前编号不一致。请先核对课程和学习进度，未写入。")
+    if len(positions) > 1:
+        raise ValueError("课程库中有多份同编号课程，请先核对，未写入。")
+    if positions and not (replace or dry_run):
+        raise ValueError("课程已经存在。用 --dry-run 预览，确认后再用 --replace。")
+    if dry_run:
+        prior_reviews = {
+            (c["id"], w["key"]): (w.get("review"), w.get("firstEpisode"))
+            for c in courses if c["id"] != item["id"] for w in c["words"]
+        }
+    previous = None
+    if positions:
+        previous = courses[positions[0]]
+        courses[positions[0]] = item
+    else:
+        courses.append(item)
+    annotate(courses)
+    if dry_run:
+        return replacement_summary(previous, item, courses, prior_reviews)
     write_json(target, catalog)
     return {"course": item["id"], "words": len(item["words"]), "library": str(root)}
 
@@ -387,6 +429,7 @@ def main():
         p = sub.add_parser(name); p.add_argument("course"); p.add_argument("--evidence", required=True)
         if name == "add":
             p.add_argument("--library", required=True); p.add_argument("--replace", action="store_true")
+            p.add_argument("--dry-run", action="store_true", help="预览课程及跨集复习的变化，不写入课程库")
     p = sub.add_parser("serve"); p.add_argument("--library", required=True); p.add_argument("--port", type=int, default=8765)
     p = sub.add_parser("export"); p.add_argument("course_id"); p.add_argument("--library", required=True); p.add_argument("--output", required=True)
     p.add_argument("--anki-by-episode", action="store_true",
@@ -403,7 +446,9 @@ def main():
         if args.command == "init": result = init_library(args.library, args.demo)
         elif args.command == "prepare": result = prepare(args.input, args.output, args.source)
         elif args.command == "validate": result = validate(read_json(args.course), read_json(args.evidence))
-        elif args.command == "add": result = add_course(read_json(args.course), read_json(args.evidence), args.library, args.replace)
+        elif args.command == "add":
+            result = add_course(read_json(args.course), read_json(args.evidence), args.library,
+                                args.replace, dry_run=args.dry_run)
         elif args.command == "export": result = export_course(
             args.library, args.course_id, args.output, anki_by_episode=args.anki_by_episode)
         elif args.command == "summary": result = progress_summary(args.library, args.progress)

@@ -50,6 +50,20 @@ python3 skills/series-english/scripts/course.py export my-series-s01e01 --librar
 
 Anki：导入生成的 CSV，指令头已设置 Basic 卡片与字段。正面是原创英文例句，背面是译文、表达释义与音标。导入时保留文件顶部的四行指令，检查预览中是否只有两列。英文逗号、制表符、引号、换行和句首的井号会作为字段内容保留。导出前会先核对所有词条，缺少字段时提示词条序号。
 
+### 更新前先查看影响
+
+```sh
+python3 skills/series-english/scripts/course.py add private/lesson.json --evidence private/evidence.json --library library --dry-run
+```
+
+预览与实际写入使用相同的证据检查和复习规则。即使同时传入 `--replace`，带有 `--dry-run` 的命令也不会写入。成功时只返回课程编号、操作类型、数量及变化标记。
+
+- `added`、`removed`、`updated`、`unchanged` 按表达的进度编号统计。改变编号会算作删除旧表达并新增一条，旧学习记录不会自动迁移。
+- `reordered` 表示保留的表达是否调换顺序，`metadataChanged` 表示原课程的标题等信息是否变化。替换时课程在列表中的位置保留。
+- `otherReviewChanges` 是其他集里复习标记或首次出现集数发生变化的词条数。
+
+确认要更新原课程后，去掉 `--dry-run` 并加上 `--replace`。若同一集存在多份课程或旧编号含多余空格，工具会停止写入。请先备份课程库和学习进度，再核对编号。
+
 ### 同一句话在两集出现时
 
 [Anki 默认用首字段判断重复](https://docs.ankiweb.net/manual/importing/text-files#duplicates-and-updating)。默认导出保留原来的例句正面，适合将相同例句合在一起复习。需要按集单独记忆时，两集都用以下方式导出。

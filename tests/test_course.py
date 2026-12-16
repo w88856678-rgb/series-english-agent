@@ -84,6 +84,87 @@ class CourseTests(unittest.TestCase):
         with self.assertRaises(ValueError):m.init_library(library)
         self.assertEqual(before,(library/'catalog.json').read_bytes())
 
+    def test_replace_preview_matches_real_cross_episode_change(self):
+        library = self.root / 'library'
+        m.init_library(library, True)
+        target = library / 'catalog.json'
+        before = target.read_bytes()
+        first, second = m.read_json(target)['courses']
+        repeated = next(w['key'] for w in second['words'] if w['review'])
+        lesson = copy.deepcopy(self.lesson)
+        lesson['words'] = [w for w in lesson['words'] if m.term_key(w['term']) != repeated]
+        lesson['words'].reverse()
+        lesson['words'][0]['tip'] = '新提示只留在课程文件中'
+        lesson['title'] = '调整后的第一课'
+        result = m.add_course(lesson, self.evidence, library, dry_run=True)
+        self.assertEqual(result, {
+            'dryRun': True, 'action': 'replace', 'course': first['id'],
+            'added': 0, 'removed': 1, 'updated': 1, 'unchanged': len(first['words'])-2,
+            'metadataChanged': True, 'reordered': True, 'otherReviewChanges': 1,
+        })
+        self.assertEqual(target.read_bytes(), before)
+        with self.assertRaises(ValueError):
+            m.add_course(lesson, self.evidence, library)
+        m.add_course(lesson, self.evidence, library, replace=True)
+        after = m.read_json(target)['courses']
+        self.assertEqual([c['id'] for c in after], [first['id'], second['id']])
+        self.assertFalse(next(w['review'] for w in after[1]['words'] if w['key'] == repeated))
+        again = m.add_course(lesson, self.evidence, library, dry_run=True)
+        self.assertEqual(again['unchanged'], len(lesson['words']))
+        self.assertEqual(again['otherReviewChanges'], 0)
+        self.assertFalse(again['metadataChanged'] or again['reordered'])
+
+    def test_preview_command_never_writes_even_with_replace(self):
+        library = self.root / 'library'
+        m.init_library(library)
+        evidence = self.root / 'proof.json'
+        m.write_json(evidence, self.evidence)
+        target = library / 'catalog.json'
+        before = target.read_bytes()
+        output = subprocess.run([
+            sys.executable, str(CLI), 'add', str(DEMO / 'lesson-01.json'),
+            '--evidence', str(evidence), '--library', str(library), '--replace', '--dry-run',
+        ], check=True, capture_output=True, encoding='utf-8')
+        preview = json.loads(output.stdout)
+        self.assertEqual(preview['action'], 'add')
+        self.assertEqual(preview['added'], len(self.lesson['words']))
+        self.assertNotIn(str(library), output.stdout)
+        self.assertNotIn(self.lesson['words'][0]['sentence'], output.stdout)
+        with self.assertRaises(ValueError):
+            m.add_course(self.lesson, dict(self.evidence, lines=[]), library, dry_run=True)
+        self.assertEqual(target.read_bytes(), before)
+
+    def test_course_identity_and_ambiguous_replacement(self):
+        library = self.root / 'library'
+        m.init_library(library, True)
+        target = library / 'catalog.json'
+        padded = dict(self.lesson, seriesId=' ' + self.lesson['seriesId'] + ' ')
+        with self.assertRaises(ValueError):
+            m.add_course(padded, self.evidence, library)
+        self.assertEqual(m.add_course(padded, self.evidence, library, dry_run=True)['action'], 'replace')
+        catalog = m.read_json(target)
+        catalog['courses'].append(catalog['courses'][0])
+        m.write_json(target, catalog)
+        before = target.read_bytes()
+        for dry_run in (True, False):
+            with self.assertRaisesRegex(ValueError, '同编号'):
+                m.add_course(self.lesson, self.evidence, library, replace=True, dry_run=dry_run)
+        self.assertEqual(target.read_bytes(), before)
+
+    def test_legacy_padded_id_is_not_silently_migrated(self):
+        library = self.root / 'library'
+        m.init_library(library, True)
+        target = library / 'catalog.json'
+        catalog = m.read_json(target)
+        older = catalog['courses'][0]
+        older['seriesId'] += ' '
+        older['id'] = older['seriesId'] + '-s01e01'
+        m.write_json(target, catalog)
+        before = target.read_bytes()
+        with self.assertRaisesRegex(ValueError, '旧编号'):
+            m.add_course(self.lesson, self.evidence, library, replace=True)
+        self.assertEqual(target.read_bytes(), before)
+
     def test_different_series_not_review(self):
         library=self.root/'library';m.init_library(library,True)
         other=copy.deepcopy(self.lesson);other['seriesId']='other-show'
