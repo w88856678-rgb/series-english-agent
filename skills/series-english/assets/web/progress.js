@@ -6,6 +6,29 @@ const SeriesProgress = (() => {
   const maxRecords = 50000;
   const time = value => Number.isSafeInteger(value) && value >= 0 && value <= 8640000000000000;
 
+  const maxBytes = 10000000;
+
+  function checkedRecord(key, row) {
+    if (typeof key !== 'string') throw Error('请检查课程编号。');
+    const split = key.indexOf('::');
+    // Python counts Unicode code points rather than UTF-16 code units.
+    if (split < 1 || !key.slice(0, split).trim() || !key.slice(split + 2).trim() ||
+        key.length > 1200 || (key.length > 600 && Array.from(key).length > 600) ||
+        !row || !['known', 'review'].includes(row.status) ||
+        !time(row.due) || !time(row.updatedAt) || !Number.isInteger(row.streak) ||
+        row.streak < 0 || row.streak > 100) {
+      throw Error('存在无效的学习记录，未应用任何改动。');
+    }
+    return {status:row.status, due:row.due, streak:row.streak, updatedAt:row.updatedAt};
+  }
+
+  function serialize(records) {
+    const text = JSON.stringify({schemaVersion:1, records});
+    if (text.length > maxBytes / 3 && new TextEncoder().encode(text).length > maxBytes)
+      throw Error('保存后备份将超过 10 MB，原进度已保留。');
+    return text;
+  }
+
   function parseProgress(raw) {
     let data;
     try {
@@ -20,16 +43,7 @@ const SeriesProgress = (() => {
     const pairs = Object.entries(data.records);
     if (pairs.length > maxRecords) throw Error('进度记录超过上限。');
     const out = Object.create(null);
-    for (const [key, row] of pairs) {
-      const split = key.indexOf('::');
-      if (split < 1 || !key.slice(0, split).trim() || !key.slice(split + 2).trim() ||
-          key.length > 600 || !row || !['known', 'review'].includes(row.status) ||
-          !time(row.due) || !time(row.updatedAt) || !Number.isInteger(row.streak) ||
-          row.streak < 0 || row.streak > 100) {
-        throw Error('文件中存在无效的学习记录，未应用任何改动。');
-      }
-      out[key] = {status:row.status, due:row.due, streak:row.streak, updatedAt:row.updatedAt};
-    }
+    for (const [key, row] of pairs) out[key] = checkedRecord(key, row);
     return out;
   }
 
@@ -69,7 +83,7 @@ const SeriesProgress = (() => {
       // Preserve inaccessible or damaged data. The learner can still export this session.
     }
 
-    function write(next) {
+    function write(payload) {
       if (!readable) throw Error('无法读取原进度，已暂停覆盖。请先导出本页进度。');
       let storage, current;
       try {
@@ -79,7 +93,6 @@ const SeriesProgress = (() => {
         throw Error('无法读取浏览器存储，原进度未改动。');
       }
       if (saved !== current) throw Error('另一页面的记录有变化。请先导出本页进度，再刷新并重新预览。');
-      const payload = JSON.stringify({schemaVersion:1, records:next});
       try {
         storage.setItem(storageKey, payload);
       } catch {
@@ -92,9 +105,13 @@ const SeriesProgress = (() => {
       readable,
       get records() { return records; },
       mark(key, value) {
-        // Ordinary practice is still usable in memory when storage is full.
-        records = Object.assign(Object.create(null), records, {[key]:value});
-        try { write(records); return true; }
+        if (!Object.prototype.hasOwnProperty.call(records, key) && Object.keys(records).length >= maxRecords)
+          throw Error('进度已达 50000 条，本次未新增。可以更新已有记录，请先导出备份。');
+        const next = Object.assign(Object.create(null), records, {[key]:checkedRecord(key, value)});
+        const payload = serialize(next);
+        // Valid progress remains exportable even if storage is unavailable.
+        records = next;
+        try { write(payload); return true; }
         catch { return false; }
       },
       preview(raw, addOnly, currentKeys = null) {
@@ -113,7 +130,7 @@ const SeriesProgress = (() => {
       apply(plan) {
         if (records !== plan.base) throw Error('本页记录有变化，请重新预览。');
         if (!plan.added && !plan.updated) return;
-        write(plan.next);
+        write(serialize(plan.next));
         records = plan.next;
       },
     };
@@ -125,6 +142,6 @@ const SeriesProgress = (() => {
       (item.ci === courseIndex && item.wi > wordIndex)) || due[0];
   }
 
-  return {openStore, parseProgress, mergePlan, nextDue};
+  return {openStore, parseProgress, mergePlan, nextDue, serialize, maxBytes};
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SeriesProgress;

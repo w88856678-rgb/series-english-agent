@@ -139,3 +139,42 @@ test('episode-scoped restore skips other episodes even if their terms match',()=
   assert.equal(store.records[c],undefined);
   assert.equal(store.preview(raw,false).skipped,0);
 });
+
+test('a full library can update an existing card without writing an unreadable extra row', () => {
+  const rows = {};
+  for (let i = 0; i < 50000; i++) rows['demo::' + i] = state(1);
+  const storage = memory(rows), store = openStore(() => storage);
+  const before = store.records;
+  assert.throws(() => store.mark(a, state(4)), /50000/);
+  assert.equal(storage.writes, 0);
+  assert.equal(store.records, before);
+  assert.equal(store.mark('demo::0', state(9)), true);
+  assert.equal(openStore(() => storage).records['demo::0'].updatedAt, 9);
+});
+
+test('new marks and imports use the same Unicode and record checks', () => {
+  const storage = memory({}), store = openStore(() => storage);
+  const key = 'demo::' + '🌱'.repeat(594);
+  assert.ok(store.mark(key, state(4)));
+  const before = storage.raw;
+  assert.deepEqual(openStore(() => storage).records[key], state(4));
+  for (const [id, row] of [[key+'x', state(7)], [a, {...state(2), due:-1}], ['::empty', state(6)]]) {
+    assert.throws(() => store.mark(id, row));
+    assert.throws(() => parseProgress(data({[id]:row})));
+    assert.equal(storage.raw, before);
+    assert.deepEqual(Object.keys(store.records), [key]);
+  }
+});
+
+test('two valid UTF-8 backups that exceed the combined byte limit cannot replace the original', () => {
+  const left = {}, right = {}, stem = '芽'.repeat(580);
+  for (let i=0; i<3000; i++) {
+    left['a::'+stem+i] = state(1);
+    right['b::'+stem+i] = state(2);
+  }
+  const storage = memory(left), store = openStore(() => storage);
+  const plan = store.preview(data(right));
+  assert.throws(() => store.apply(plan), /10 MB/);
+  assert.equal(storage.writes, 0);
+  assert.equal(store.records, plan.base);
+});

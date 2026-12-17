@@ -9,8 +9,15 @@ function report(message) { $('error').textContent = message; $('error').hidden =
 function mark(status) {
   const old = progress.records[key()], now = Date.now();
   const streak = status === 'known' ? Math.min((old?.streak || 0) + 1, 100) : 0;
-  const saved = progress.mark(key(), {status, streak, updatedAt:now, due:status === 'review' ? now : now + [1,3,7,14,30][Math.min(streak-1,4)] * 86400000});
-  $('save-status').textContent = saved ? '进度已保存在此浏览器' : '这次标记仅在本页生效，请先导出进度备份。';
+  const delay = [0,1,3,7,14,30][Math.min(streak,5)];
+  const due = status === 'review' ? now : now + delay * 86400000;
+  try {
+    const saved = progress.mark(key(), {status, streak, updatedAt:now, due});
+    $('save-status').textContent = saved ? '进度已保存在此浏览器' : '这次标记仅在本页生效，请先导出进度备份。';
+  } catch (err) {
+    $('save-status').textContent = err.message;
+    return;
+  }
   render();
 }
 function dueWords() {
@@ -185,7 +192,7 @@ function bindRestore() {
     stop();
     $('restore-note').textContent = '正在本地检查备份…';
     try {
-      if (file.size > 10000000) throw Error('进度文件超过 10 MB。');
+      if (file.size > SeriesProgress.maxBytes) throw Error('进度文件超过 10 MB。');
       let decoded;
       try {
         decoded = new TextDecoder('utf-8', {fatal:true}).decode(await file.arrayBuffer());
@@ -227,7 +234,21 @@ async function boot() {
     $('auto').onclick=()=>{if(loop){stop();return;}stop();loop=true;$('auto').textContent='Ⅱ 停止跟读';play('term',true);};
     $('voice').onchange=stop; $('rate').onchange=stop;
     $('due-next').onclick=()=>{const due=dueWords();const p=SeriesProgress.nextDue(due,ci,wi);if(p)choose(p.ci,p.wi);};
-    $('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:1,records:progress.records},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='series-english-progress.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+    $('export').onclick = () => {
+      let text;
+      try {
+        text = SeriesProgress.serialize(progress.records);
+      } catch (err) {
+        $('save-status').textContent = err.message;
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([text], {type:'application/json'}));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'series-english-progress.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
     bindRestore();
     voices(); synth?.addEventListener('voiceschanged',voices); window.addEventListener('pagehide',stop); render();
   } catch(err){$('title').textContent='课程未能加载';report(`无法打开课程：${err.message}。请确认启动的是已初始化的课程库，然后刷新重试。`);}
