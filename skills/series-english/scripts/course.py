@@ -286,11 +286,52 @@ def init_library(library, demo=False):
     return {"library": str(root.resolve()), "demo": demo}
 
 
+def write_export_pair(dest, course_id, cards, notes):
+    """Stage both outputs and roll back the cards if publishing the notes fails."""
+    dest.mkdir(parents=True, exist_ok=True)
+    csv_path = dest / (course_id + ".csv")
+    md_path = dest / (course_id + ".md")
+    for target in (csv_path, md_path):
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise ValueError("导出目标须为普通文件，请更换输出目录。")
+
+    staging = Path(tempfile.mkdtemp(dir=dest, prefix=".export-"))
+    backup = staging / "previous.csv"
+    keep_backup = False
+    try:
+        for target, content in ((csv_path, cards), (md_path, notes)):
+            with (staging / target.name).open("w", encoding="utf-8", newline="") as stream:
+                stream.write(content)
+            (staging / target.name).chmod(0o600)
+        had_cards = csv_path.exists()
+        if had_cards:
+            shutil.copy2(csv_path, backup)
+        os.replace(staging / csv_path.name, csv_path)
+        try:
+            os.replace(staging / md_path.name, md_path)
+        except OSError as failure:
+            try:
+                if had_cards:
+                    os.replace(backup, csv_path)
+                else:
+                    csv_path.unlink()
+            except OSError as rollback:
+                keep_backup = True
+                raise OSError("笔记写入失败且卡片未能回滚。请检查输出目录中的 " + staging.name) from rollback
+            raise OSError("笔记写入失败，已撤回本次卡片导出。") from failure
+    finally:
+        if not keep_backup:
+            shutil.rmtree(staging)
+
+
 def export_course(library, course_id, output, *, anki_by_episode=False):
     courses = read_json(Path(library) / "catalog.json")["courses"]
-    course = next((c for c in courses if c["id"] == course_id), None)
-    if course is None:
+    matches = [c for c in courses if c["id"] == course_id]
+    if not matches:
         raise ValueError("课程不存在。")
+    if len(matches) != 1:
+        raise ValueError("同编号课程不止一份，请核对后再导出。")
+    course = matches[0]
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", course_id):
         raise ValueError("课程编号格式无效。")
     if not isinstance(course.get("words"), list) or not course["words"]:
@@ -316,9 +357,7 @@ def export_course(library, course_id, output, *, anki_by_episode=False):
         writer.writerow([front, f'{w["translation"]}（{w["term"]}：{w["meaning"]} /{w["ipa"]}/）'])
         notes.extend(["## " + w["term"], f'/{w["ipa"]}/ · {w["meaning"]}', "", w["sentence"], w["translation"], "", w["tip"], ""])
     dest = Path(output)
-    dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / (course_id + ".csv"), cards.getvalue())
-    write_text(dest / (course_id + ".md"), "\n".join(notes))
+    write_export_pair(dest, course_id, cards.getvalue(), "\n".join(notes))
     return {"output": str(dest)}
 
 

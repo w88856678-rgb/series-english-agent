@@ -86,3 +86,52 @@ class ExportTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 m.export_course(self.library, cid, self.out)
         self.assertEqual(before, {p.name: p.read_bytes() for p in self.out.iterdir()})
+
+    def test_notes_failure_restores_previous_pair_or_removes_new_cards(self):
+        course = self.catalog['courses'][0]
+        cid = course['id']
+        m.export_course(self.library, cid, self.out)
+        before = {p.name: p.read_bytes() for p in self.out.iterdir()}
+        course['words'][0]['sentence'] = 'A green leaf falls.'
+        m.write_json(self.library / 'catalog.json', self.catalog)
+        replace = m.os.replace
+
+        def block_notes(source, target):
+            if Path(target).suffix == '.md':
+                raise PermissionError('busy')
+            replace(source, target)
+
+        for dest, expected in [(self.out, before), (self.root / 'new', {})]:
+            with self.subTest(dest=dest.name), patch.object(m.os, 'replace', side_effect=block_notes):
+                with self.assertRaisesRegex(OSError, '撤回'):
+                    m.export_course(self.library, cid, dest)
+                self.assertEqual({p.name: p.read_bytes() for p in dest.iterdir()}, expected)
+        m.export_course(self.library, cid, self.out)
+        for p in self.out.iterdir():
+            self.assertIn('A green leaf falls.', p.read_text(encoding='utf8'))
+
+    def test_failed_rollback_preserves_original_cards_for_recovery(self):
+        cid = self.catalog['courses'][0]['id']
+        self.out.mkdir()
+        (self.out / (cid + '.csv')).write_bytes(b'original')
+        replace = m.os.replace
+
+        def fail_after_first(source, target):
+            if Path(source).name == cid + '.csv':
+                return replace(source, target)
+            raise PermissionError('busy')
+
+        with patch.object(m.os, 'replace', side_effect=fail_after_first):
+            with self.assertRaisesRegex(OSError, '未能回滚'):
+                m.export_course(self.library, cid, self.out)
+        saved = list(self.out.glob('.export-*/previous.csv'))
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0].read_bytes(), b'original')
+
+    def test_ambiguous_course_does_not_replace_a_previous_export(self):
+        course = self.catalog['courses'][0]
+        self.catalog['courses'].append(course)
+        m.write_json(self.library / 'catalog.json', self.catalog)
+        with self.assertRaisesRegex(ValueError, '同编号'):
+            m.export_course(self.library, course['id'], self.out)
+        self.assertFalse(self.out.exists())

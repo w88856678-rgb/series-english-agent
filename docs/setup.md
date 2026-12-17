@@ -64,6 +64,10 @@ python3 skills/series-english/scripts/course.py add private/lesson.json --eviden
 
 确认要更新原课程后，去掉 `--dry-run` 并加上 `--replace`。若同一集存在多份课程或旧编号含多余空格，工具会停止写入。请先备份课程库和学习进度，再核对编号。
 
+### 导出遇到文件占用时
+
+卡片和笔记都写完临时文件后，导出器才会替换同名文件。如果替换笔记失败，程序会尝试恢复旧卡片，首次导出则撤回新增的卡片。关闭占用文件的应用后可重试。若提示未能回滚，请先检查提示的 `.export-` 子目录。有旧卡片时可从 `previous.csv` 找回。两次替换无法同时完成，断电或强制结束程序前请保留独立备份。
+
 ### 同一句话在两集出现时
 
 [Anki 默认用首字段判断重复](https://docs.ankiweb.net/manual/importing/text-files#duplicates-and-updating)。默认导出保留原来的例句正面，适合将相同例句合在一起复习。需要按集单独记忆时，两集都用以下方式导出。
