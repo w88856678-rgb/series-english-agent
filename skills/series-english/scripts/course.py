@@ -20,8 +20,23 @@ SKILL = Path(__file__).resolve().parents[1]
 VERSION = 1
 
 
+def _unique_fields(pairs):
+    # Reject duplicates before dict construction discards earlier values.
+    # Field names in progress records can contain the learner's own text.
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError("JSON 对象含有重复字段，请核对原文件。")
+        fields[key] = value
+    return fields
+
+
 def read_json(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    raw = Path(path).read_text(encoding="utf-8-sig")
+    try:
+        return json.loads(raw, object_pairs_hook=_unique_fields)
+    except RecursionError as exc:
+        raise ValueError("JSON 嵌套层级过多，请检查文件结构。") from exc
 
 
 def write_json(path, data):

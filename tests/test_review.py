@@ -19,6 +19,24 @@ class TestReview(unittest.TestCase):
     def save(self):
         m.write_json(self.file,{'schemaVersion':1,'records':self.rows})
 
+    def test_utf8_signature_and_repeated_progress_fields(self):
+        self.save()
+        raw = self.file.read_bytes()
+        self.file.write_bytes(bytes.fromhex('efbbbf') + raw)
+        self.assertEqual(m.progress_summary(self.library, self.file)['due'], 2)
+        self.assertEqual(m.review(self.library, self.file)['dueCount'], 2)
+        for rows in [
+            '"hidden-key::one":{"status":"known","status":"review","due":0}',
+            '"hidden-key::one":{"status":"known","due":4},"hidden-key::one":{"status":"review","due":0}',
+        ]:
+            self.file.write_text('{"schemaVersion":1,"records":{' + rows + '}}', encoding='utf-8')
+            before = self.file.read_bytes()
+            for command in (m.review, m.progress_summary):
+                with self.assertRaisesRegex(ValueError, '重复字段') as failure:
+                    command(self.library, self.file)
+                self.assertNotIn('hidden-key', str(failure.exception))
+                self.assertEqual(self.file.read_bytes(), before)
+
     def test_invalid_row_does_not_return_partial_words_or_print_content(self):
         for bad in [None,[],{},dict(status='other',due=1),dict(status='known',due=True),
                     dict(status='review',due=-1),dict(status='known',due=1,streak=101)]:

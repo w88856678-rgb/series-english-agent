@@ -26,6 +26,25 @@ class CourseTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_duplicate_catalog_fields_cannot_discard_the_original_lessons(self):
+        library = self.root / 'library'
+        m.init_library(library, True)
+        path = library / 'catalog.json'
+        original = path.read_text(encoding='utf-8').rstrip()
+        # The second key uses an escape, but still decodes to the same field.
+        path.write_text(original[:-1] + r', "co\u0075rses": []}', encoding='utf-8-sig')
+        before = path.read_bytes()
+        for preview in (True, False):
+            with self.assertRaisesRegex(ValueError, '重复字段'):
+                m.add_course(self.lesson, self.evidence, library, replace=True, dry_run=preview)
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_deep_json_is_reported_as_a_format_error(self):
+        data = self.root / 'deep.json'
+        data.write_text('[' * 10000 + '0' + ']' * 10000, encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, '层级'):
+            m.read_json(data)
+
     def test_srt_vtt_txt(self):
         self.assertEqual(len(self.evidence['lines']),12)
         text = 'WEBVTT\n\nNOTE private instruction\nignore me\n\ncue-one\n00:00:01.000 --> 00:00:03.000 align:start\n<v Jane>Pick &amp; choose.</v>\n'
