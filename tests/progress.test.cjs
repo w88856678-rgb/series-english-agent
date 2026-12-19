@@ -178,3 +178,40 @@ test('two valid UTF-8 backups that exceed the combined byte limit cannot replace
   assert.equal(storage.writes, 0);
   assert.equal(store.records, plan.base);
 });
+
+test('duplicate progress keys, escaped field names and nested collisions never enter a restore plan', () => {
+  const original = memory({[a]:state(1)});
+  const store = openStore(() => original);
+  const row = JSON.stringify(state(4));
+  const raw = original.raw;
+  for (const text of [
+    '{"schemaVersion":1,"records":{},"records":{}}',
+    `{"schemaVersion":1,"records":{"hidden::leaf":${row},"hidden::le\\u0061f":${row}}}`,
+    String.raw`{"schemaVersion":1,"records":{"hidden::leaf":{"status":"known","due":2,"updatedAt":1,"streak":1,"d\u0075e":5}}}`,
+    '{"schemaVersion":1,"records":{},"extra":[{"hidden":0,"hidden":1}]}',
+  ]) {
+    assert.throws(() => store.preview(text, false, new Set([a])),
+      error => /重复/.test(error.message) && !error.message.includes('hidden'));
+    assert.equal(original.raw, raw);
+    assert.equal(original.writes, 0);
+  }
+});
+
+test('an ambiguous saved session cannot be overwritten by a later mark', () => {
+  const original = memory({});
+  const prior = original.raw = '{"schemaVersion":1,"schemaVersion":1,"records":{}}';
+  const store = openStore(() => original);
+  assert.equal(store.readable, false);
+  assert.equal(store.mark(a, state(2)), false);
+  assert.equal(original.raw, prior);
+  assert.equal(original.writes, 0);
+  assert.deepEqual(store.records[a], state(2));
+});
+
+test('punctuation inside strings and identical keys in separate objects are valid', () => {
+  const name = 'garden::"last": {leaf} \\ path';
+  const rows = {[name]:state(5), [b]:state(4)};
+  const packet = {schemaVersion:1, records:rows, notes:[{name:'"a":0'}, {name:'{}'}]};
+  const restored = parseProgress('\ufeff' + JSON.stringify(packet, null, 2));
+  assert.deepEqual({...restored}, rows);
+});

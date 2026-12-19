@@ -29,6 +29,29 @@ const SeriesProgress = (() => {
     return text;
   }
 
+  // JSON.parse keeps the last occurrence of a repeated key. Once it has
+  // validated the syntax, check the original key tokens in each object.
+  function checkUniqueKeys(source) {
+    const objects = [];
+    for (let i = 0; i < source.length; i++) {
+      if (source[i] === '{') objects.push(null);
+      else if (source[i] === '}') objects.pop();
+      else if (source[i] === '"') {
+        const start = i;
+        for (i++; i < source.length && source[i] !== '"'; i++) {
+          if (source[i] === '\\') i++;
+        }
+        let next = i + 1;
+        while (next < source.length && /\s/.test(source[next])) next++;
+        if (source[next] !== ':') continue;
+        const key = JSON.parse(source.slice(start, i + 1));
+        const keys = objects[objects.length - 1] ??= new Set();
+        if (keys.has(key)) throw Error('备份包含重复字段或进度编号，请核对原文件。');
+        keys.add(key);
+      }
+    }
+  }
+
   function parseProgress(raw) {
     let data;
     try {
@@ -40,6 +63,7 @@ const SeriesProgress = (() => {
         typeof data.records !== 'object' || Array.isArray(data.records)) {
       throw Error('进度格式或版本不匹配。');
     }
+    checkUniqueKeys(raw);
     const pairs = Object.entries(data.records);
     if (pairs.length > maxRecords) throw Error('进度记录超过上限。');
     const out = Object.create(null);
