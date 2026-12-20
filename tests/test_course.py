@@ -226,6 +226,34 @@ class CourseTests(unittest.TestCase):
 
 
 class SubtitleBoundaryTests(unittest.TestCase):
+    def test_prepare_preserves_source_and_can_refresh_a_separate_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, target = Path(tmp) / 'practice.txt', Path(tmp) / 'proof.json'
+            source.write_text('A small kite glides over the hill.', encoding='utf8')
+            before = source.read_bytes()
+            with self.assertRaisesRegex(ValueError, '同一文件'):
+                m.prepare(source, source, 'sample')
+            self.assertEqual(source.read_bytes(), before)
+            target.write_text('previous', encoding='utf8')
+            self.assertEqual(m.prepare(source, target, 'sample')['lines'], 1)
+            self.assertEqual(source.read_bytes(), before)
+            self.assertEqual(m.read_json(target)['lines'][0]['text'], before.decode())
+
+    def test_prepare_detects_the_source_through_a_link_in_either_direction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            original, link = Path(tmp) / 'lines.txt', Path(tmp) / 'alias.txt'
+            original.write_text('The kite turns back.', encoding='utf8')
+            try:
+                link.symlink_to(original)
+            except (OSError, NotImplementedError):
+                self.skipTest('Symbolic links unavailable')
+            before = original.read_bytes()
+            for source, target in [(link, original), (original, link)]:
+                with self.assertRaisesRegex(ValueError, '另选输出'):
+                    m.prepare(source, target, 'sample')
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(original.read_bytes(), before)
+
     def test_missing_separator_and_mixed_timestamps(self):
         raw = ("\ufeff1\r\n00:00:01,000 --> 00:00:02,040\r\nFirst turn.\r\n"
                "2\r\n00:02.100 --> 00:04.000 align:start\r\nSecond turn.\r\n")

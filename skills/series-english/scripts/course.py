@@ -135,6 +135,9 @@ def parse_subtitles(text):
 
 def prepare(input_path, output, source):
     p = Path(input_path)
+    destination = Path(output)
+    if destination.is_symlink() or (destination.exists() and destination.samefile(p)):
+        raise ValueError("证据输出不能与输入指向同一文件，也不能替换符号链接。请另选输出文件。")
     if p.stat().st_size > 10_000_000:
         raise ValueError("字幕文件超过 10 MB，请先按集拆分。")
     raw = p.read_text(encoding="utf-8-sig")

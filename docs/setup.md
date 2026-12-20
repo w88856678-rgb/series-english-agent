@@ -46,6 +46,8 @@ python3 skills/series-english/scripts/course.py add private/lesson.json --eviden
 python3 skills/series-english/scripts/course.py export my-series-s01e01 --library library --output exports
 ```
 
+`prepare` 的输入和证据输出应使用不同的文件。若两者实际指向同一文件，或输出位置是符号链接，命令会停止。单独指定的普通证据文件仍可重新生成，保留旧版时请另选文件名。
+
 `add` 默认拒绝覆盖同集，明确更新时加 `--replace`。证据文件放在 `private/`，不放网站目录。`sourceLine` 和 `sourceForm` 会从网页数据中移除。跨集复习按同剧季、集排序重算，与导入顺序无关。
 
 Anki：导入生成的 CSV，指令头已设置 Basic 卡片与字段。正面是原创英文例句，背面是译文、表达释义与音标。导入时保留文件顶部的四行指令，检查预览中是否只有两列。英文逗号、制表符、引号、换行和句首的井号会作为字段内容保留。导出前会先核对所有词条，缺少字段时提示词条序号。
