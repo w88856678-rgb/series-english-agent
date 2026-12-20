@@ -1,7 +1,9 @@
 const $ = id => document.getElementById(id);
 const progress = SeriesProgress.openStore(() => window.localStorage);
 let catalog, ci = 0, wi = 0, hidden = false, loop = false, generation = 0, timer, speaking;
-const synth = window.speechSynthesis;
+// Speech is optional. Some browsers expose the API but deny access to it.
+let synth;
+try { synth = window.speechSynthesis; } catch { synth = null; }
 const current = () => catalog.courses[ci];
 const word = () => current().words[wi];
 const key = (c = current(), w = word()) => `${c.id}::${w.key}`;
@@ -26,10 +28,29 @@ function dueWords() {
     return r && (r.status === 'review' || r.due <= Date.now()) ? [{ci:cidx,wi:widx}] : [];
   }));
 }
-function stop() { generation++; clearTimeout(timer); loop = false; synth?.cancel(); speaking = null; $('play-status').textContent = ''; $('auto').textContent = '♫ 连续跟读'; }
+function stop() {
+  generation++;
+  clearTimeout(timer);
+  loop = false;
+  const active = speaking;
+  speaking = null;
+  $('play-status').textContent = '';
+  $('auto').textContent = '♫ 连续跟读';
+  if (active) {
+    try { synth?.cancel(); } catch { report('设备未能停止朗读，仍可继续文字练习。'); }
+  }
+}
+
+function englishVoices() {
+  try {
+    return (synth?.getVoices() || []).filter(v => /^en(?:-|_)/i.test(v.lang));
+  } catch {
+    return [];
+  }
+}
 function voices() {
   const selected = $('voice').value;
-  const list = (synth?.getVoices() || []).filter(v => /^en(?:-|_)/i.test(v.lang));
+  const list = englishVoices();
   $('voice').replaceChildren();
   for (const v of list) { const option = document.createElement('option'); option.value = v.voiceURI; option.textContent = `${v.name} · ${v.lang}`; $('voice').append(option); }
   if (list.some(v => v.voiceURI === selected)) $('voice').value = selected;
@@ -38,7 +59,16 @@ function voices() {
 }
 function play(kind, continuous = false) {
   if (!continuous) stop();
-  const selected = (synth?.getVoices() || []).find(v => v.voiceURI === $('voice').value);
+  try {
+    playWithVoice(kind, continuous);
+  } catch {
+    stop();
+    report('设备未能开始朗读，请重试或继续文字练习。');
+  }
+}
+
+function playWithVoice(kind, continuous) {
+  const selected = englishVoices().find(v => v.voiceURI === $('voice').value);
   if (!synth || !selected) { stop(); report('当前浏览器没有可用英语语音。请安装系统英语声音，或换用支持语音的浏览器。'); return; }
   report('');
   const token = generation;
@@ -46,7 +76,7 @@ function play(kind, continuous = false) {
   u.voice = selected; u.lang = selected.lang; u.rate = Number($('rate').value);
   speaking = u; $('play-status').textContent = '正在播放…';
   u.onend = () => {
-    if (token !== generation) return;
+    if (token !== generation || speaking !== u) return;
     $('play-status').textContent = ''; speaking = null;
     if (continuous && loop) timer = setTimeout(() => {
       if (token !== generation) return;
@@ -55,7 +85,7 @@ function play(kind, continuous = false) {
       else stop();
     }, kind === 'term' ? 400 : 2400);
   };
-  u.onerror = () => { if (token === generation) { stop(); report('发音未完成，请重新播放。'); } };
+  u.onerror = () => { if (token === generation && speaking === u) { stop(); report('发音未完成，请重新播放。'); } };
   synth.speak(u);
 }
 function choose(c,w) { stop(); ci=c; wi=w; hidden=false; report(''); render(); }
@@ -250,7 +280,12 @@ async function boot() {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
     bindRestore();
-    voices(); synth?.addEventListener('voiceschanged',voices); window.addEventListener('pagehide',stop); render();
+    render();
+    window.addEventListener('pagehide',stop);
+    voices();
+    try { synth?.addEventListener('voiceschanged', voices); } catch {
+      // Static voice lists can still work when change notifications are unavailable.
+    }
   } catch(err){$('title').textContent='课程未能加载';report(`无法打开课程：${err.message}。请确认启动的是已初始化的课程库，然后刷新重试。`);}
 }
 boot();
