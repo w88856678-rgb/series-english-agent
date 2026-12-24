@@ -254,6 +254,37 @@ class SubtitleBoundaryTests(unittest.TestCase):
                 self.assertTrue(link.is_symlink())
                 self.assertEqual(original.read_bytes(), before)
 
+    def test_prepare_cannot_replace_the_catalog_or_write_evidence_below_the_site(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, library = root / 'sample.txt', root / 'lessons'
+            source.write_text('A paper boat is waiting.', encoding='utf8')
+            m.init_library(library, demo=True)
+            original = {p.name: p.read_bytes() for p in library.iterdir()}
+            for target in (library / 'catalog.json', library / 'index.html',
+                           library / 'notes' / 'proof.json'):
+                with self.assertRaisesRegex(ValueError, '课程库') as error:
+                    m.prepare(source, target, 'sample')
+                self.assertNotIn(str(library), str(error.exception))
+            self.assertEqual({p.name: p.read_bytes() for p in library.iterdir()}, original)
+            sibling = root / 'lessons-private' / 'evidence.json'
+            self.assertEqual(m.prepare(source, sibling, 'sample')['lines'], 1)
+
+    def test_prepare_checks_the_actual_output_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            library, alias = root / 'course', root / 'shortcut'
+            m.init_library(library)
+            try:
+                alias.symlink_to(library, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest('Symbolic links unavailable')
+            source = root / 'sample.txt'
+            source.write_text('A kite turns.', encoding='utf8')
+            with self.assertRaisesRegex(ValueError, '课程库'):
+                m.prepare(source, alias / 'evidence.json', 'sample')
+            self.assertFalse((library / 'evidence.json').exists())
+
     def test_missing_separator_and_mixed_timestamps(self):
         raw = ("\ufeff1\r\n00:00:01,000 --> 00:00:02,040\r\nFirst turn.\r\n"
                "2\r\n00:02.100 --> 00:04.000 align:start\r\nSecond turn.\r\n")

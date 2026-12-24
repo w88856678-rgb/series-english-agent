@@ -78,6 +78,18 @@ class TestReview(unittest.TestCase):
         self.assertEqual(m.read_json(self.file)['records'],self.rows)
         self.assertEqual(list(self.root.glob('**/*.tmp')),[])
 
+    def test_handoff_also_protects_other_initialized_libraries(self):
+        self.save()
+        other = self.root / 'other'
+        m.init_library(other)
+        result = m.review(self.library, self.file)
+        with self.assertRaisesRegex(ValueError, '课程库'):
+            m.export_review(result, other / 'copies' / 'review.json', self.library)
+        self.assertFalse((other / 'copies').exists())
+        destination = self.root / 'separate' / 'review.json'
+        m.export_review(result, destination, self.library)
+        self.assertEqual(m.read_json(destination), result)
+
     def test_anonymous_summary_separates_due_known_and_missing(self):
         self.rows[self.keys[0]]=dict(status='known',due=0)
         self.rows['absent::private']=dict(status='review',due=0)
