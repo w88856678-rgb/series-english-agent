@@ -97,3 +97,44 @@ class TestReview(unittest.TestCase):
         summary=m.progress_summary(self.library,self.file)
         self.assertEqual(summary,{'courses':2,'entries':15,'known':1,'due':2,
                                   'unmarked':13,'outsideLibrary':1})
+
+    def test_duplicate_course_or_record_ids_never_count_progress_twice(self):
+        self.save()
+        path = self.library / 'catalog.json'
+        catalog = m.read_json(path)
+        first = catalog['courses'][0]
+        for rows in ([first, first], [dict(first, words=first['words'] * 2)]):
+            m.write_json(path, dict(catalog, courses=rows))
+            before = (path.read_bytes(), self.file.read_bytes())
+            for command in (m.review, m.progress_summary):
+                with self.assertRaisesRegex(ValueError, '重复') as error:
+                    command(self.library, self.file)
+                self.assertNotIn(self.ids[0], str(error.exception))
+                self.assertNotIn('pick up', str(error.exception))
+            self.assertEqual(before, (path.read_bytes(), self.file.read_bytes()))
+
+    def test_review_follows_episode_order_and_uses_the_existing_record_key(self):
+        path = self.library / 'catalog.json'
+        catalog = m.read_json(path)
+        first, second = catalog['courses']
+        next(w for w in first['words'] if w['key'] == 'pick up')['term'] = 'Pick up a leaf'
+        catalog['courses'] = [second, first]
+        m.write_json(path, catalog)
+        self.save()
+        before = path.read_bytes()
+        self.assertEqual([w['course'] for w in m.review(self.library, self.file)['words']], self.ids)
+        first_due = m.review(self.library, self.file, limit=1)['words'][0]
+        self.assertEqual(first_due['term'], 'Pick up a leaf')
+        self.assertNotIn('due', first_due)
+        self.assertEqual(m.progress_summary(self.library, self.file)['outsideLibrary'], 0)
+        self.assertEqual(before, path.read_bytes())
+
+    def test_invalid_or_missing_word_key_is_rejected_before_filtering(self):
+        path = self.library / 'catalog.json'
+        catalog = m.read_json(path)
+        self.save()
+        for key in ('', None, 'x' * 600, []):
+            catalog['courses'][1]['words'][0]['key'] = key
+            m.write_json(path, catalog)
+            with self.assertRaisesRegex(ValueError, '第 2 集第 1 条'):
+                m.review(self.library, self.file, course_id=self.ids[0])

@@ -417,12 +417,43 @@ def read_progress(progress_path):
     return records
 
 
+def review_courses(library):
+    """Validate progress identities before counting or selecting any entries."""
+    catalog = read_json(Path(library) / "catalog.json")
+    if not isinstance(catalog, dict) or not isinstance(catalog.get("courses"), list):
+        raise ValueError("课程库结构无效。")
+    courses = catalog["courses"]
+    by_id = set()
+    series = {}
+    for index, course in enumerate(courses, 1):
+        if (not isinstance(course, dict) or not isinstance(course.get("id"), str)
+                or not course["id"].strip() or "::" in course["id"]
+                or not isinstance(course.get("seriesId"), str) or not course["seriesId"].strip()
+                or any(type(course.get(field)) is not int or not 1 <= course[field] <= 999
+                       for field in ("season", "episode"))
+                or not isinstance(course.get("words"), list) or not course["words"]):
+            raise ValueError(f"课程库第 {index} 集的编号、季集或词条列表无效。")
+        if course["id"] in by_id:
+            raise ValueError(f"课程库第 {index} 集的课程编号重复，无法区分进度。")
+        by_id.add(course["id"])
+        series.setdefault(course["seriesId"], len(series))
+        seen = set()
+        for pos, word in enumerate(course["words"], 1):
+            key = word.get("key") if isinstance(word, dict) else None
+            if not isinstance(key, str) or not key.strip() or len(course["id"]) + 2 + len(key) > 600:
+                raise ValueError(f"第 {index} 集第 {pos} 条的进度编号无效。")
+            if key in seen:
+                raise ValueError(f"第 {index} 集第 {pos} 条的进度编号重复。")
+            seen.add(key)
+    return sorted(courses, key=lambda c: (series[c["seriesId"]], c["season"], c["episode"]))
+
+
 def progress_summary(library, progress_path):
     """Count known/due words without exposing any text from the lessons."""
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc).timestamp() * 1000
     records = read_progress(progress_path)
-    courses = read_json(Path(library) / "catalog.json")["courses"]
+    courses = review_courses(library)
     total = known = due = tracked = 0
     for course in courses:
         for word in course["words"]:
@@ -441,8 +472,8 @@ def review(library, progress_path, *, course_id=None, limit=None):
     records = read_progress(progress_path)
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc).timestamp() * 1000
-    result = []
-    courses = read_json(Path(library) / "catalog.json")["courses"]
+    queue = []
+    courses = review_courses(library)
     if course_id is not None:
         courses = [c for c in courses if c["id"] == course_id]
         if not courses:
@@ -451,14 +482,17 @@ def review(library, progress_path, *, course_id=None, limit=None):
         raise ValueError("复习数量必须为正整数。")
     for c in courses:
         for w in c["words"]:
-            state = records.get(c["id"] + "::" + w["key"], {})
-            if state.get("status") == "review" or (type(state.get("due")) in (int, float) and state["due"] <= now):
-                result.append({"course": c["id"], "term": w["term"], "meaning": w["meaning"], "sentence": w["sentence"], "status": state.get("status")})
+            state = records.get(c["id"] + "::" + w["key"])
+            if state is None or (state["status"] != "review" and state["due"] > now):
+                continue
+            item = {"course": c["id"], "term": w["term"], "meaning": w["meaning"],
+                    "sentence": w["sentence"], "status": state["status"]}
+            # Keep the matched due time. A display spelling is not a record ID.
+            queue.append((state["status"] != "review", state["due"], item))
     if limit is not None:
-        result.sort(key=lambda r: (
-            r["status"] != "review", records[r["course"] + "::" + term_key(r["term"])]["due"]
-        ))
-        result = result[:limit]
+        queue.sort(key=lambda entry: entry[:2])
+        queue = queue[:limit]
+    result = [item for _, _, item in queue]
     return {"dueCount": len(result), "words": result}
 
 
