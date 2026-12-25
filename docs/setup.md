@@ -145,6 +145,8 @@ Python 工具测试覆盖字幕解析、无依据表达拒绝、重复与路径�
 python3 skills/series-english/scripts/course.py review private/progress.json --library library --limit 5 --output private/review.json
 ```
 
+恢复窗口会显示当前剧名、季集和标题，库内词条也按这些信息标注来源。读取文件期间切换到另一集或修改学习进度，会取消尚未打开的预览，请重新选择备份。可运行 `node tests/restore-browser.mjs` 用 Playwright 和 Chromium 在本地验证同名剧集的恢复流程。
+
 恢复时可勾选「仅合并当前这一集的词条」。界面将显示范围外跳过的条数。它可以和「只补缺失记录」一起使用，不会删除或修改其他课的已有记录。
 
 ### 只看数量的进度摘要

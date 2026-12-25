@@ -28,3 +28,9 @@
   #restore-changes li { grid-template-columns: minmax(0, 1fr); }
   .restore-actions { flex-wrap: wrap; }
 }
+
+#restore-scope:not(:empty) {
+  margin: -8px 0 12px 23px;
+  color: #52619b;
+  overflow-wrap: anywhere;
+}

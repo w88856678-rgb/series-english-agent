@@ -8,6 +8,16 @@ const current = () => catalog.courses[ci];
 const word = () => current().words[wi];
 const key = (c = current(), w = word()) => `${c.id}::${w.key}`;
 function report(message) { $('error').textContent = message; $('error').hidden = !message; }
+let pendingRead = null;
+function cancelPendingRead() {
+  if (!pendingRead) return;
+  pendingRead = null;
+  $('restore-note').textContent = '读取期间已切换课程或修改进度。请重新选择备份。';
+}
+function episodeLabel(c) {
+  return [c.series || c.seriesId, 'S' + String(c.season).padStart(2,'0') +
+    'E' + String(c.episode).padStart(2,'0'), c.title].join(' · ');
+}
 function mark(status) {
   const old = progress.records[key()], now = Date.now();
   const streak = status === 'known' ? Math.min((old?.streak || 0) + 1, 100) : 0;
@@ -15,6 +25,7 @@ function mark(status) {
   const due = status === 'review' ? now : now + delay * 86400000;
   try {
     const saved = progress.mark(key(), {status, streak, updatedAt:now, due});
+    cancelPendingRead();
     $('save-status').textContent = saved ? '进度已保存在此浏览器' : '这次标记仅在本页生效，请先导出进度备份。';
   } catch (err) {
     $('save-status').textContent = err.message;
@@ -88,7 +99,15 @@ function playWithVoice(kind, continuous) {
   u.onerror = () => { if (token === generation && speaking === u) { stop(); report('发音未完成，请重新播放。'); } };
   synth.speak(u);
 }
-function choose(c,w) { stop(); ci=c; wi=w; hidden=false; report(''); render(); }
+function choose(c,w) {
+  if (ci !== c) cancelPendingRead();
+  stop();
+  ci = c;
+  wi = w;
+  hidden = false;
+  report('');
+  render();
+}
 function render() {
   const c = current(), w = word();
   $('course').value = String(ci);
@@ -125,10 +144,10 @@ function bindRestore() {
   const labels = new Map();
   for (const course of catalog.courses) {
     for (const item of course.words) {
-      labels.set(key(course, item), course.title + ' / ' + item.term);
+      labels.set(key(course, item), episodeLabel(course) + ' / ' + item.term);
     }
   }
-  let raw = null, plan = null, offset = 0, request = 0;
+  let raw = null, plan = null, offset = 0;
 
   function status(label, value) {
     const cell = document.createElement('span');
@@ -167,6 +186,7 @@ function bindRestore() {
   }
 
   function preview() {
+    $('restore-scope').textContent = episodeLabel(current());
     const scope=onlyHere.checked ? new Set(current().words.map(w=>key(current(),w))) : null;
     plan = progress.preview(raw, addOnly.checked, scope);
     offset = 0;
@@ -190,6 +210,7 @@ function bindRestore() {
     addOnly.checked = false;
     onlyHere.checked = false;
     $('restore-changes').replaceChildren();
+    $('restore-scope').textContent = '';
     $('restore-error').textContent = '';
     fileInput.value = '';
   }
@@ -217,7 +238,8 @@ function bindRestore() {
   fileInput.onchange = async () => {
     const file = fileInput.files?.[0];
     if (!file) return;
-    const sequence = ++request;
+    const ticket = {};
+    pendingRead = ticket;
     fileInput.value = '';
     stop();
     $('restore-note').textContent = '正在本地检查备份…';
@@ -229,15 +251,17 @@ function bindRestore() {
       } catch {
         throw Error('请检查文件是否可读并使用 UTF-8 编码。');
       }
-      if (sequence !== request) return;
+      if (ticket !== pendingRead) return;
       raw = decoded;
       preview();
       $('restore-note').textContent = '';
       dialog.showModal();
     } catch (err) {
-      if (sequence !== request) return;
+      if (ticket !== pendingRead) return;
       reset();
       $('restore-note').textContent = err.message + ' 本机进度未更改。';
+    } finally {
+      if (ticket === pendingRead) pendingRead = null;
     }
   };
 }
@@ -255,7 +279,7 @@ async function boot() {
     catalog = {courses: SeriesProgress.parseCourses(await response.text())};
     if(!catalog.courses?.length){$('title').textContent='你的下一集，从这里开始';report('课程库还没有课程。请让学习 Agent 导入字幕并添加课程，或使用 --demo 创建示例库。');document.querySelectorAll('button,select').forEach(e=>e.disabled=true);$('card').hidden=true;return;}
     if (!progress.readable) $('save-status').textContent='原进度无法读取，已暂停覆盖。请导出本页记录。';
-    catalog.courses.forEach((c,i)=>{const o=document.createElement('option');o.value=i;o.textContent=`${c.series} · S${c.season}E${c.episode} · ${c.title}`;$('course').append(o);});
+    catalog.courses.forEach((c,i)=>{const o=document.createElement('option');o.value=i;o.textContent=episodeLabel(c);$('course').append(o);});
     $('course').onchange=()=>choose(Number($('course').value),0);
     $('hide').onclick=()=>{hidden=!hidden;render();};
     $('prev').onclick=()=>choose(ci,wi-1); $('next').onclick=()=>choose(ci,wi+1);
