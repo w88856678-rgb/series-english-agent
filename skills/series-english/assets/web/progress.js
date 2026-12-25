@@ -23,6 +23,8 @@ const SeriesProgress = (() => {
   }
 
   function serialize(records) {
+    if (Object.keys(records).length > maxRecords)
+      throw Error('合并后记录超过 50000 条，原进度已保留。');
     const text = JSON.stringify({schemaVersion:1, records});
     if (text.length > maxBytes / 3 && new TextEncoder().encode(text).length > maxBytes)
       throw Error('保存后备份将超过 10 MB，原进度已保留。');
@@ -123,7 +125,6 @@ const SeriesProgress = (() => {
       }
     }
     const total = Object.keys(next).length;
-    if (total > maxRecords) throw Error('合并后记录超过上限，原进度已保留。');
     return {base:local, next, changes, total, added, updated, unchanged, kept};
   }
 
@@ -179,7 +180,13 @@ const SeriesProgress = (() => {
             skipped++;
           }
         }
-        return {...mergePlan(records,incoming,addOnly), skipped};
+        const plan = mergePlan(records, incoming, addOnly);
+        // A valid backup may not fit together with the current library. Keep
+        // the preview available so the learner can narrow the scope.
+        let capacityError = '';
+        try { serialize(plan.next); }
+        catch (error) { capacityError = error.message; }
+        return {...plan, skipped, capacityError};
       },
       apply(plan) {
         if (records !== plan.base) throw Error('本页记录有变化，请重新预览。');

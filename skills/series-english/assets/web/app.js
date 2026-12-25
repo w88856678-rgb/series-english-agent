@@ -197,10 +197,12 @@ function bindRestore() {
       '　保留本机 ' + plan.kept + '　相同 ' + plan.unchanged + (plan.skipped?'　范围外跳过 '+plan.skipped:'');
     $('restore-outside').textContent = outside ?
       '其中 ' + outside + ' 条属于其他课程，保留到对应课程可用时再显示。' : '';
+    const limitHelp = onlyHere.checked ? '请先缩小备份范围。' : '可尝试仅合并当前这一集。';
     $('restore-error').textContent = !progress.readable ?
-      '无法读取本机保存的进度。请先导出本页记录，不会覆盖原数据。' : '';
-    confirm.disabled = !count || !progress.readable;
-    confirm.textContent = count ? '确认合并 ' + count + ' 条' : '无需合并';
+      '无法读取本机保存的进度。请先导出本页记录，不会覆盖原数据。' :
+      plan.capacityError ? plan.capacityError + limitHelp : '';
+    confirm.disabled = !count || !progress.readable || Boolean(plan.capacityError);
+    confirm.textContent = plan.capacityError ? '超过合并上限' : count ? '确认合并 ' + count + ' 条' : '无需合并';
     showPage();
   }
 

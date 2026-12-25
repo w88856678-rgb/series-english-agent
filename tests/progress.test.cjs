@@ -174,6 +174,7 @@ test('two valid UTF-8 backups that exceed the combined byte limit cannot replace
   }
   const storage = memory(left), store = openStore(() => storage);
   const plan = store.preview(data(right));
+  assert.match(plan.capacityError, /10 MB/);
   assert.throws(() => store.apply(plan), /10 MB/);
   assert.equal(storage.writes, 0);
   assert.equal(store.records, plan.base);
@@ -239,4 +240,26 @@ test('invalid catalogs cannot alias stored progress or leak titles in diagnostic
   }
   assert.throws(()=>parseCourses('{"courses":[],"courses":[]}'), /重复/);
   assert.throws(()=>parseCourses('{"courses":false}'), /结构/);
+});
+
+test('a valid backup can be narrowed to one episode without relaxing the storage limit', () => {
+  const rows = {};
+  for (let i=0; i<49999; i++) rows['pond::'+i] = state(1);
+  const storage = memory(rows), store = openStore(() => storage);
+  const raw = data({[a]:state(3), [b]:state(4)});
+  const full = store.preview(raw);
+  assert.equal(full.total,50001);
+  assert.match(full.capacityError,/50000/);
+  assert.throws(()=>store.apply({...full,capacityError:''}), /50000/);
+  assert.equal(storage.writes,0);
+  const single = store.preview(raw,false,new Set([a]));
+  assert.equal(single.total,50000);
+  assert.equal(single.capacityError,'');
+  assert.equal(single.skipped,1);
+  store.apply(single);
+  const saved = openStore(()=>storage).records;
+  assert.equal(Object.keys(saved).length,50000);
+  assert.deepEqual(saved[a],state(3));
+  assert.equal(saved[b],undefined);
+  assert.equal(storage.writes,1);
 });
