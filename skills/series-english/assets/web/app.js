@@ -252,7 +252,7 @@ async function boot() {
   }
   try {
     const response=await fetch('./catalog.json'); if(!response.ok) throw Error('课程库读取失败');
-    catalog=await response.json();
+    catalog = {courses: SeriesProgress.parseCourses(await response.text())};
     if(!catalog.courses?.length){$('title').textContent='你的下一集，从这里开始';report('课程库还没有课程。请让学习 Agent 导入字幕并添加课程，或使用 --demo 创建示例库。');document.querySelectorAll('button,select').forEach(e=>e.disabled=true);$('card').hidden=true;return;}
     if (!progress.readable) $('save-status').textContent='原进度无法读取，已暂停覆盖。请导出本页记录。';
     catalog.courses.forEach((c,i)=>{const o=document.createElement('option');o.value=i;o.textContent=`${c.series} · S${c.season}E${c.episode} · ${c.title}`;$('course').append(o);});
@@ -286,6 +286,11 @@ async function boot() {
     try { synth?.addEventListener('voiceschanged', voices); } catch {
       // Static voice lists can still work when change notifications are unavailable.
     }
-  } catch(err){$('title').textContent='课程未能加载';report(`无法打开课程：${err.message}。请确认启动的是已初始化的课程库，然后刷新重试。`);}
+  } catch (err) {
+    $('title').textContent = '课程未能加载';
+    $('card').hidden = true;
+    document.querySelectorAll('button,select,input').forEach(e => e.disabled = true);
+    report('无法打开课程。' + err.message + ' 请检查课程库，然后刷新重试。');
+  }
 }
 boot();

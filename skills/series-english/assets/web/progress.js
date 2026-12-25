@@ -31,7 +31,7 @@ const SeriesProgress = (() => {
 
   // JSON.parse keeps the last occurrence of a repeated key. Once it has
   // validated the syntax, check the original key tokens in each object.
-  function checkUniqueKeys(source) {
+  function checkUniqueKeys(source, message = '备份包含重复字段或进度编号，请核对原文件。') {
     const objects = [];
     for (let i = 0; i < source.length; i++) {
       if (source[i] === '{') objects.push(null);
@@ -46,10 +46,40 @@ const SeriesProgress = (() => {
         if (source[next] !== ':') continue;
         const key = JSON.parse(source.slice(start, i + 1));
         const keys = objects[objects.length - 1] ??= new Set();
-        if (keys.has(key)) throw Error('备份包含重复字段或进度编号，请核对原文件。');
+        if (keys.has(key)) throw Error(message);
         keys.add(key);
       }
     }
+  }
+
+  // Preserve series order, but always visit episodes in season/episode order.
+  function parseCourses(raw) {
+    let data;
+    try { data = JSON.parse(raw.replace(/^\uFEFF/, '')); }
+    catch { throw Error('课程文件无法解析，请核对 JSON 格式。'); }
+    if (!Array.isArray(data?.courses)) throw Error('课程库结构无效。');
+    checkUniqueKeys(raw, '课程文件包含重复字段。');
+    const groups = new Map(), ids = new Set();
+    const text = value => typeof value === 'string' && value.trim().length > 0;
+    const number = value => Number.isInteger(value) && value >= 1 && value <= 999;
+    for (const [i, course] of data.courses.entries()) {
+      if (!text(course?.id) || course.id.includes('::') || !text(course.seriesId) ||
+          !number(course.season) || !number(course.episode) ||
+          !Array.isArray(course.words) || !course.words.length) {
+        throw Error('第 ' + (i+1) + ' 集的编号、季集或词条列表无效。');
+      }
+      if (ids.has(course.id)) throw Error('第 ' + (i+1) + ' 集的课程编号重复，无法区分进度。');
+      ids.add(course.id);
+      if (!groups.has(course.seriesId)) groups.set(course.seriesId, groups.size);
+      const keys = new Set();
+      for (const [j, item] of course.words.entries()) {
+        if (!text(item?.key) || Array.from(course.id + '::' + item.key).length > 600 || keys.has(item.key))
+          throw Error('第 ' + (i+1) + ' 集第 ' + (j+1) + ' 条的进度编号无效或重复。');
+        keys.add(item.key);
+      }
+    }
+    return data.courses.sort((a,b) => groups.get(a.seriesId) - groups.get(b.seriesId) ||
+      a.season - b.season || a.episode - b.episode);
   }
 
   function parseProgress(raw) {
@@ -166,6 +196,6 @@ const SeriesProgress = (() => {
       (item.ci === courseIndex && item.wi > wordIndex)) || due[0];
   }
 
-  return {openStore, parseProgress, mergePlan, nextDue, serialize, maxBytes};
+  return {openStore, parseCourses, parseProgress, mergePlan, nextDue, serialize, maxBytes};
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SeriesProgress;

@@ -215,3 +215,28 @@ test('punctuation inside strings and identical keys in separate objects are vali
   const restored = parseProgress('\ufeff' + JSON.stringify(packet, null, 2));
   assert.deepEqual({...restored}, rows);
 });
+
+const {parseCourses} = require('../skills/series-english/assets/web/progress.js');
+const episode = (seriesId,season,number) => ({
+  seriesId, season, episode:number, id:[seriesId,season,number].join('-'), words:[{key:'leaf'}],
+});
+test('course order is stable across reverse imports and identical terms in other shows',()=>{
+  const rows=[episode('pond',2,1),episode('kite',1,1),episode('pond',1,10),episode('pond',1,2)];
+  const items=parseCourses('\uFEFF'+JSON.stringify({courses:rows}));
+  assert.deepEqual(items.map(item=>item.id),['pond-1-2','pond-1-10','pond-2-1','kite-1-1']);
+  assert.deepEqual(parseCourses('{"courses":[]}'),[]);
+});
+test('invalid catalogs cannot alias stored progress or leak titles in diagnostics',()=>{
+  const good=episode('hidden-example',1,1);
+  const bad=[
+    [good,good],
+    [{...good, words:[{key:'leaf'},{key:'leaf'}]}],
+    [{...good, words:[]}], [{...good, words:[null]}], [{...good, words:[{key:'x'.repeat(600)}]}],
+    [{...good, season:0}], [{...good, episode:'1'}], [{...good,id:'part::part'}], [null],
+  ];
+  for(const courses of bad){
+    assert.throws(()=>parseCourses(JSON.stringify({courses})),error=>!error.message.includes('hidden-example'));
+  }
+  assert.throws(()=>parseCourses('{"courses":[],"courses":[]}'), /重复/);
+  assert.throws(()=>parseCourses('{"courses":false}'), /结构/);
+});
